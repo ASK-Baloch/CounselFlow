@@ -31,6 +31,14 @@ Open `http://localhost:3000`.
 
 `npm install` automatically copies the matching PDF.js worker into `public/pdf-worker`, so the PDF viewer does not rely on an external CDN.
 
+## Demo login
+
+| Email | Password |
+|---|---|
+| `demo@counselflow.app` | `CounselFlow@2026` |
+
+The login page also has a **Use demo** button that fills these in. Authentication is simulated client-side.
+
 ## PDF uploads
 
 Go to **Documents** and click **Add document**, or drag-and-drop a PDF. PDFs are stored locally in browser IndexedDB in this frontend-only version and are not uploaded to a server.
