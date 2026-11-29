@@ -14,7 +14,7 @@ Never use the "Master Dossier" numbering. If the code and these documents disagr
 ## 2. Locked stack (do not change without an ADR)
 
 - Frontend: Next.js 15 + Tailwind CSS (`apps/web`)
-- Gateway: Node.js 20 + Express + TypeScript, Mongoose, Zod (`apps/gateway`)
+- Gateway: Node.js 24 LTS (see ADR-006) + Express + TypeScript, Mongoose, Zod (`apps/gateway`)
 - AI service: Python 3.11 + FastAPI, PyMuPDF, Pinecone SDK, Groq SDK (`services/ai`)
 - Data: MongoDB Atlas, Pinecone serverless (1024-dim, cosine, one namespace per workspace)
 - LLM: Groq, with the model ID read from an environment variable, never hard-coded
@@ -37,13 +37,16 @@ Do not add a new dependency, service, or vendor unless the task needs it. If you
 4. **Verify.** Run lint, type check, tests, and build for every app you touched (commands in section 10). Fix failures before continuing.
 5. **Report.** Say what changed, what you verified (with command output), what you did not verify, and any follow-ups.
 
+**CI per phase.** Every roadmap phase adds CI tests for the behaviour it introduces. After the last push of a phase, check the GitHub Actions run for that exact commit SHA (`gh run list --branch develop --commit <sha>`) and report whether it passed, failed, or did not run. A phase is not done until that run is green.
+
 Never mark work as done while tests fail, while code is commented out to make tests pass, or while a TODO hides missing behaviour.
 
 ## 5. Git and version control
 
 - The repo has exactly two long-lived branches: `develop` and `main`. Do not create any other branches (no feature, fix, or release branches).
 - All new features, fixes, and updates are committed to `develop`. CI runs on every push to `develop`.
-- `main` only receives code through a pull request from `develop`, which the project owner opens and merges. CI runs again on the PR and on `main` after merge.
+- `main` only receives code through a pull request from `develop`, which the project owner opens and merges once a phase exit check passes. CI runs again on the PR and on `main` after merge.
+- Both branches are protected: CI must pass, no force pushes, no deletion. `main` also requires a PR and an up-to-date branch. Never change repository settings; give the owner the steps instead.
 - Never commit, push, or merge to `main` directly, and never open or merge the `develop` → `main` PR unless explicitly asked.
 - Before committing to `develop`, make sure lint, type check, tests, and build pass locally, so CI stays green.
 - Write commit messages in Conventional Commits format, e.g. `feat(gateway): add refresh token rotation`, imperative mood, scoped. Each commit should be atomic.
