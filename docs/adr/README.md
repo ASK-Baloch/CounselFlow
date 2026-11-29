@@ -8,3 +8,5 @@
 | [ADR-004](0004-llm-model-id.md)         | LLM model ID         | Accepted |
 | [ADR-005](0005-similarity-threshold.md) | Similarity threshold | Accepted |
 | [ADR-006](0006-nodejs-runtime.md)       | Node.js runtime      | Accepted |
+
+Related: [Accepted security risks](../security/accepted-risks.md).
