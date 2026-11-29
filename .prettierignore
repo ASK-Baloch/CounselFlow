@@ -1,0 +1,8 @@
+node_modules
+dist
+.next
+coverage
+package-lock.json
+apps/web/public/pdf-worker
+apps/web/next-env.d.ts
+services/ai
