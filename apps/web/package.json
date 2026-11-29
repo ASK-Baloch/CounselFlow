@@ -17,7 +17,7 @@
     "next": "15.5.29",
     "pdfjs-dist": "^4.10.38",
     "react": "19.0.0",
-    "react-dom": "19.0.0",
+    "react-dom": "19.3.1",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
