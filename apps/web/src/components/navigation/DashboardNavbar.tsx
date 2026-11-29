@@ -41,10 +41,10 @@ export function DashboardNavbar() {
         </button>
         <button className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 hover:bg-slate-50">
           <div className="grid h-7 w-7 place-items-center rounded-lg bg-[#123a5a] text-xs font-semibold text-white">
-            Z
+            A
           </div>
           <div className="hidden text-left sm:block">
-            <div className="text-xs font-semibold text-slate-800">Zainab</div>
+            <div className="text-xs font-semibold text-slate-800">Ahmed</div>
             <div className="text-[10px] text-slate-400">Legal Analyst</div>
           </div>
           <ChevronDown size={14} className="text-slate-400" />

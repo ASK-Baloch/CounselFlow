@@ -19,7 +19,7 @@ export default function Dashboard() {
     <div className="mx-auto max-w-[1500px] p-5 lg:p-8">
       <PageHeader
         eyebrow="Workspace overview"
-        title="Good evening, Zainab"
+        title="Good evening, Ahmed"
         description="Your contract review pipeline, risk posture and approvals at a glance."
         actions={
           <>

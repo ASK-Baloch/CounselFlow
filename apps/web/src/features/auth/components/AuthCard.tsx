@@ -62,7 +62,7 @@ export function AuthCard({ mode }: { mode: 'login' | 'register' }) {
               <input
                 required
                 className="w-full py-3 text-sm outline-none"
-                placeholder="Zainab Khan"
+                placeholder="Ahmed Khan"
               />
             </div>
           </label>
