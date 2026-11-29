@@ -57,6 +57,7 @@ Never mark work as done while tests fail, while code is commented out to make te
 ## 6. Code standards
 
 **TypeScript (web and gateway)**
+
 - Turn on `strict` mode. No `any`, no `@ts-ignore` without a written justification, no non-null assertions to silence the compiler.
 - ESLint and Prettier must pass with zero warnings.
 - Validate every request body, query, and param with Zod at the boundary. Shared schemas live in `packages/shared`.
@@ -64,16 +65,18 @@ Never mark work as done while tests fail, while code is commented out to make te
 - Use async/await with proper error propagation. No unhandled promise rejections.
 
 **Python (AI service)**
+
 - Add type hints everywhere. Use Pydantic models for every request, response, and LLM JSON output.
 - Ruff lint and format must pass.
 - Retry external calls (Pinecone, Groq) with bounded retries and exponential backoff, and handle timeouts.
 - No blocking I/O inside async endpoints.
 
 **General**
+
 - Prefer small, single-purpose functions with clear names. Prefer readability over cleverness.
 - Use no magic numbers. Put thresholds (0.75 similarity, 512/64 chunking, top-5, rate limits) in config.
 - Use structured logging: pino in the gateway, the standard `logging` module with JSON output in Python. Never log passwords, tokens, or document contents.
-- Comments explain *why*, not *what*.
+- Comments explain _why_, not _what_.
 
 ## 7. Security (OWASP Top 10 is the baseline)
 
@@ -104,27 +107,22 @@ Never mark work as done while tests fail, while code is commented out to make te
 
 Keep this section accurate as the repo evolves.
 
-**Current repo (single Next.js app at the root, no workspaces yet):**
+Requires Node.js 24 (`.nvmrc`) and [uv](https://docs.astral.sh/uv/) for the AI service (Python 3.11 from `services/ai/.python-version`).
 
 ```
-npm install                     # also copies the PDF.js worker into public/pdf-worker
-npm run dev                     # http://localhost:3000
-npm run build                   # compiles and runs the type check
-npx tsc --noEmit                # type check only
+npm install                     # root, installs all workspaces; web postinstall copies the PDF.js worker
+npm run dev                     # web :3000, gateway :5000, ai :8000
+npm run lint                    # ESLint (zero warnings) + Prettier check, all TS workspaces
+npm run typecheck               # builds packages/shared first, then tsc --noEmit in each workspace
+npm run test                    # Vitest in shared, gateway, web
+npm run build                   # all TS workspaces
+npm run lint:ai                 # ruff check + ruff format --check
+npm run test:ai                 # pytest
 ```
 
-Not set up yet: `lint` (no ESLint/Prettier config), `test` (no test runner), `apps/gateway`, `services/ai`, `packages/shared`.
+CI (`.github/workflows/ci.yml`) runs the same checks on every push and PR to `develop` and `main`.
 
-**Target, once the monorepo from section 2 exists:**
-
-```
-npm install                     # root, installs all workspaces
-npm run lint                    # all TS workspaces
-npm run typecheck
-npm run test
-npm run build
-cd services/ai && ruff check . && ruff format --check . && pytest
-```
+Windows note: Application Control on the dev machine blocks uv-generated `.exe` launchers, so scripts call `uv run python -m pytest` and `python -m uvicorn` instead of `pytest` and `uvicorn`.
 
 ## 11. Stop and ask before you
 
