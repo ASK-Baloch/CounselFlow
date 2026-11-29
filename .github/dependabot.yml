@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    ignore:
+      # Major upgrades of locked-stack packages need an ADR first (see CLAUDE.md section 2).
+      - dependency-name: next
+        update-types: ['version-update:semver-major']
+      - dependency-name: eslint-config-next
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  # uv (not pip): the AI service is locked by uv.lock and CI runs `uv sync --locked`.
+  - package-ecosystem: uv
+    directory: /services/ai
+    target-branch: develop
+    schedule:
+      interval: weekly
