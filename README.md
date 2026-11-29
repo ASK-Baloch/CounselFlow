@@ -22,14 +22,31 @@ A polished frontend-only legal operations and AI contract review workspace built
 
 ## Run locally
 
+Prerequisites: Node.js 24 (see `.nvmrc`) and [uv](https://docs.astral.sh/uv/) for the Python AI service.
+
 ```bash
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+This starts the web app on `http://localhost:3000`, the gateway on `http://localhost:5000/health`, and the AI service on `http://localhost:8000/health`.
 
-`npm install` automatically copies the matching PDF.js worker into `public/pdf-worker`, so the PDF viewer does not rely on an external CDN.
+`npm install` automatically copies the matching PDF.js worker into `apps/web/public/pdf-worker`, so the PDF viewer does not rely on an external CDN.
+
+Quality checks (also run in CI):
+
+```bash
+npm run lint && npm run typecheck && npm run test && npm run build
+npm run lint:ai && npm run test:ai
+```
+
+## Demo login
+
+| Email                  | Password           |
+| ---------------------- | ------------------ |
+| `demo@counselflow.app` | `CounselFlow@2026` |
+
+The login page also has a **Use demo** button that fills these in. Authentication is simulated client-side.
 
 ## PDF uploads
 
@@ -39,7 +56,7 @@ The built-in demo contract includes simulated AI answers, citations, risk findin
 
 ## Backend integration
 
-Copy `.env.example` to `.env.local` when connecting services:
+Each app has its own `.env.example`. For the web app, copy `apps/web/.env.example` to `apps/web/.env.local` when connecting services:
 
 ```env
 NEXT_PUBLIC_GATEWAY_URL=http://localhost:5000
@@ -50,16 +67,20 @@ Set `NEXT_PUBLIC_USE_MOCK_AI=false` after the streaming backend is available.
 
 ## Main architecture
 
-- `src/app` — App Router pages and layouts
-- `src/components/navigation` — application shell
-- `src/features/document-viewer` — PDF.js viewer, zoom and citation jump
-- `src/features/grounded-chat` — streaming chat UI and SSE integration
-- `src/features/risk-audit` — risk review UI
-- `src/features/executive-summary` — memo and key-term modules
-- `src/lib/localDocuments.ts` — browser-only PDF persistence
-- `src/lib/mockData.ts` — frontend demo workspace data
-- `scripts/setup-pdf-worker.mjs` — cross-platform PDF.js worker setup
+npm workspaces monorepo:
+
+- `apps/web` — Next.js 15 frontend
+  - `src/app` — App Router pages and layouts
+  - `src/features/document-viewer` — PDF.js viewer, zoom and citation jump
+  - `src/features/grounded-chat` — streaming chat UI and SSE integration
+  - `src/features/risk-audit`, `src/features/executive-summary` — review modules
+  - `src/lib/localDocuments.ts` — browser-only PDF persistence
+  - `src/lib/mockData.ts` — frontend demo workspace data
+- `apps/gateway` — Express + TypeScript API gateway (currently `/health` only)
+- `services/ai` — FastAPI AI service, Python 3.11 via uv (currently `/health` only)
+- `packages/shared` — shared Zod schemas and types
+- `docs/adr` — architecture decision records
 
 ## Important
 
-This package is intentionally frontend-only. Legal analysis shown for the built-in demo document is illustrative and should not be treated as legal advice.
+The web app still uses simulated data and AI answers; the gateway and AI service are skeletons. Legal analysis shown for the built-in demo document is illustrative and should not be treated as legal advice.
