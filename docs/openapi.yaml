@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: |
     Public API of the CounselFlow gateway. Phase 1 so far: health, registration, login,
-    token refresh and logout (UC-01 to UC-03). Decisions are recorded in ADR-007 and
+    token refresh, logout and password reset (UC-01 to UC-04). Decisions are recorded in ADR-007 and
     docs/deviations.md. All errors use the shape in `ErrorResponse`.
 servers:
   - url: http://localhost:5000
@@ -124,6 +124,60 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
+  /api/v1/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request a password reset link (UC-04)
+      description: |
+        Public (C10). Always replies 202 with the same message whether or not the email is
+        registered (UC-04 alternative 1). For an active account in an active workspace, emails a
+        single-use link valid for 30 minutes (SRS-08); the token is in the URL fragment
+        (`/reset-password#token=…`). A new request invalidates earlier unused links. If the email
+        cannot be sent, no token is kept and 503 is returned (alternative 4).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
+      responses:
+        '202':
+          description: Accepted (the same reply for registered and unknown emails)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ForgotPasswordResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503':
+          description: '`INTERNAL_ERROR`: the email could not be sent; try again later'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Set a new password with a reset token (UC-04)
+      description: |
+        Authenticated by the reset token (C10). Validates the token and the new password (C11);
+        a weak password leaves the link usable. On success, in one transaction: marks the token
+        used, saves the new bcrypt hash, clears any login lockout, revokes every session for the
+        user and retires any other unused links.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+      responses:
+        '204':
+          description: Password changed; the user must log in again
+        '400':
+          description: '`TOKEN_INVALID` ("This reset link is invalid or has expired.") or `VALIDATION_ERROR` (weak password; `details` names each failed rule)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
   /api/v1/auth/logout:
     post:
       tags: [Auth]
@@ -195,6 +249,29 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string }
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+
+    ForgotPasswordResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          const: If this email is registered, a reset link will be sent.
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, maxLength: 128, description: The token from the reset link }
+        password:
+          type: string
+          description: '15-64 characters, at most 72 bytes, must not contain the email, not a common password (C11)'
 
     PublicUser:
       type: object
