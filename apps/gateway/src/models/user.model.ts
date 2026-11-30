@@ -1,10 +1,9 @@
+import { USER_ROLES, USER_STATUSES } from '@counselflow/shared';
 import { Schema, model, type HydratedDocument, type InferSchemaType } from 'mongoose';
 
 // SRS-06 and deviation C1: two roles, not Chapter 3's owner/attorney/paralegal.
-export const USER_ROLES = ['admin', 'standard'] as const;
+// Defined once in the shared package so the API contract and the database cannot drift.
 export type UserRole = (typeof USER_ROLES)[number];
-
-export const USER_STATUSES = ['active', 'blocked'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
 const FULL_NAME_MAX_LENGTH = 100;

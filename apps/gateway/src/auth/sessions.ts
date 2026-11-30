@@ -1,0 +1,53 @@
+import { randomUUID } from 'node:crypto';
+import type { Types } from 'mongoose';
+import { SessionModel, type SessionDocument } from '../models/index.js';
+import { generateOpaqueToken, hashToken } from './tokens.js';
+
+// Stored User-Agent strings are truncated; they are for the user's own session list only.
+const USER_AGENT_MAX_LENGTH = 512;
+
+export interface ClientInfo {
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+export interface IssuedSession {
+  session: SessionDocument;
+  refreshToken: string;
+}
+
+export async function issueSession(params: {
+  userId: Types.ObjectId;
+  familyId?: string;
+  expiresAt: Date;
+  client: ClientInfo;
+}): Promise<IssuedSession> {
+  const refreshToken = generateOpaqueToken();
+  const session = await SessionModel.create({
+    userId: params.userId,
+    tokenHash: hashToken(refreshToken),
+    // A new login starts a new rotation family; a refresh continues the existing one.
+    familyId: params.familyId ?? randomUUID(),
+    expiresAt: params.expiresAt,
+    ipAddress: params.client.ipAddress,
+    userAgent: params.client.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
+  });
+  return { session, refreshToken };
+}
+
+/**
+ * Atomically marks a live session as used. Returns false if it was already revoked, which
+ * happens when two requests present the same refresh token (treated as reuse).
+ */
+export async function consumeSession(sessionId: Types.ObjectId, now: Date): Promise<boolean> {
+  const result = await SessionModel.updateOne(
+    { _id: sessionId, revokedAt: null },
+    { $set: { revokedAt: now } },
+  ).exec();
+  return result.modifiedCount === 1;
+}
+
+/** Revokes every live session in a rotation family (reuse detection, logout). */
+export async function revokeFamily(familyId: string, now: Date): Promise<void> {
+  await SessionModel.updateMany({ familyId, revokedAt: null }, { $set: { revokedAt: now } }).exec();
+}

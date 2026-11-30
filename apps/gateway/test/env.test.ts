@@ -5,10 +5,11 @@ const required = {
   MONGODB_URI: 'mongodb+srv://user:pass@cluster.example.net/counselflow_db',
   MONGODB_DB_NAME: 'counselflow_db',
   WEB_ORIGIN: 'http://localhost:3000',
+  JWT_ACCESS_SECRET: 'x'.repeat(48),
 };
 
 describe('loadEnv', () => {
-  it('applies defaults, including the SRS rate limit of 100 requests per 15 minutes', () => {
+  it('applies defaults: SRS rate limit, ADR-007 token lifetimes, C4 lockout, bcrypt cost 12', () => {
     expect(loadEnv(required)).toEqual({
       ...required,
       NODE_ENV: 'development',
@@ -17,7 +18,23 @@ describe('loadEnv', () => {
       TRUST_PROXY_HOPS: 0,
       RATE_LIMIT_WINDOW_MS: 900_000,
       RATE_LIMIT_MAX: 100,
+      ACCESS_TOKEN_TTL_SECONDS: 900,
+      REFRESH_TOKEN_TTL_SECONDS: 604_800,
+      AUTH_RATE_LIMIT_MAX: 10,
+      LOGIN_MAX_FAILED_ATTEMPTS: 3,
+      LOGIN_LOCKOUT_SECONDS: 900,
+      BCRYPT_COST: 12,
     });
+  });
+
+  it('rejects a JWT secret shorter than 32 bytes', () => {
+    expect(() => loadEnv({ ...required, JWT_ACCESS_SECRET: 'too-short' })).toThrow(
+      /JWT_ACCESS_SECRET/,
+    );
+  });
+
+  it('rejects a bcrypt cost below the SRS minimum of 12', () => {
+    expect(() => loadEnv({ ...required, BCRYPT_COST: '10' })).toThrow(/BCRYPT_COST/);
   });
 
   it.each(Object.keys(required))('fails fast and names %s when it is missing', (key) => {

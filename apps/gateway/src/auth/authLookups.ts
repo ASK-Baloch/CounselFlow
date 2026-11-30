@@ -1,0 +1,38 @@
+/**
+ * Deviation C13: the ONLY unscoped (not filtered by workspaceId) data access in the gateway.
+ *
+ * Before login, refresh or a password reset the request has no workspace yet; these lookups are
+ * what establish it. Each one is by a unique key, so it returns at most one record and cannot
+ * list data across tenants. ESLint (`no-restricted-imports`) forbids importing this file from
+ * anywhere outside `src/auth/`. Every other data access must go through workspace-scoped
+ * functions.
+ */
+import type { Types } from 'mongoose';
+import {
+  SessionModel,
+  UserModel,
+  type SessionDocument,
+  type UserDocument,
+} from '../models/index.js';
+
+type Id = Types.ObjectId | string;
+
+/** Login (UC-02): unique key users.email. Includes passwordHash for verification. */
+export function findUserByEmailForAuth(email: string): Promise<UserDocument | null> {
+  return UserModel.findOne({ email }).select('+passwordHash').exec();
+}
+
+/** Refresh: the user behind a verified session, by unique key users._id. */
+export function findUserByIdForAuth(userId: Id): Promise<UserDocument | null> {
+  return UserModel.findById(userId).exec();
+}
+
+/** Refresh: the session for a presented refresh token, by unique key sessions.tokenHash. */
+export function findSessionByTokenHash(tokenHash: string): Promise<SessionDocument | null> {
+  return SessionModel.findOne({ tokenHash }).exec();
+}
+
+/** requireAuth (C9): the session named by a verified access token's `sid`, by sessions._id. */
+export function findSessionByIdForAuth(sessionId: Id): Promise<SessionDocument | null> {
+  return SessionModel.findById(sessionId).exec();
+}

@@ -4,6 +4,18 @@ import { z } from 'zod';
 const SRS_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const SRS_RATE_LIMIT_MAX = 100;
 
+// ADR-007 decisions 2, 3 and 12, and resolution C4.
+const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
+const AUTH_RATE_LIMIT_MAX = 10;
+const LOGIN_MAX_FAILED_ATTEMPTS = 3;
+const LOGIN_LOCKOUT_SECONDS = 15 * 60;
+
+// SRS §3.4: bcrypt with a minimum cost factor of 12.
+const MIN_BCRYPT_COST = 12;
+// HS256 keys must carry at least 256 bits of entropy (RFC 7518 §3.2).
+const MIN_JWT_SECRET_BYTES = 32;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
@@ -18,6 +30,18 @@ const envSchema = z.object({
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(SRS_RATE_LIMIT_WINDOW_MS),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(SRS_RATE_LIMIT_MAX),
+
+  JWT_ACCESS_SECRET: z
+    .string()
+    .refine((s) => Buffer.byteLength(s, 'utf8') >= MIN_JWT_SECRET_BYTES, {
+      message: `must be at least ${MIN_JWT_SECRET_BYTES} bytes`,
+    }),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(ACCESS_TOKEN_TTL_SECONDS),
+  REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(REFRESH_TOKEN_TTL_SECONDS),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(AUTH_RATE_LIMIT_MAX),
+  LOGIN_MAX_FAILED_ATTEMPTS: z.coerce.number().int().positive().default(LOGIN_MAX_FAILED_ATTEMPTS),
+  LOGIN_LOCKOUT_SECONDS: z.coerce.number().int().positive().default(LOGIN_LOCKOUT_SECONDS),
+  BCRYPT_COST: z.coerce.number().int().min(MIN_BCRYPT_COST).max(31).default(MIN_BCRYPT_COST),
 });
 
 export type Env = z.infer<typeof envSchema>;
