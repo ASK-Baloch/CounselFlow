@@ -73,7 +73,7 @@ export class PasswordResetService {
       this.logger.error({ err, userId: user._id.toString() }, 'Password reset email failed');
       throw new HttpError(
         503,
-        'INTERNAL_ERROR',
+        'SERVICE_UNAVAILABLE',
         'We could not complete this request. Please try again later.',
       );
     }

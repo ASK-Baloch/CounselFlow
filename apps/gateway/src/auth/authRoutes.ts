@@ -99,11 +99,17 @@ export function authRouter(options: AuthRouterOptions): Router {
     },
   );
 
-  // UC-04 / C10: authenticated by the reset token in the body, not by a session.
-  router.post('/reset-password', validateBody(resetPasswordRequestSchema), async (req, res) => {
-    await resetService.resetPassword(resetPasswordRequestSchema.parse(req.body));
-    res.status(204).end();
-  });
+  // UC-04 / C10: authenticated by the reset token in the body, not by a session. The body has
+  // no email, so the credential limiter keys on the IP alone here, which also slows token guessing.
+  router.post(
+    '/reset-password',
+    credentialLimit,
+    validateBody(resetPasswordRequestSchema),
+    async (req, res) => {
+      await resetService.resetPassword(resetPasswordRequestSchema.parse(req.body));
+      res.status(204).end();
+    },
+  );
 
   // UC-03: authenticated by the refresh cookie alone (no access token needed) and idempotent:
   // the cookie is always cleared and 204 returned, even if it was missing or already revoked.

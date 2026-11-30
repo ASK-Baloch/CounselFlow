@@ -107,7 +107,7 @@ describe('POST /api/v1/auth/forgot-password (UC-04)', { timeout: RESET_TEST_TIME
     const res = await forgot();
     expect(res.status).toBe(503);
     const { error } = errorResponseSchema.parse(res.body);
-    expect(error.code).toBe('INTERNAL_ERROR');
+    expect(error.code).toBe('SERVICE_UNAVAILABLE');
     expect(error.message).toMatch(/try again later/i);
     expect(await PasswordResetTokenModel.countDocuments()).toBe(0);
   });
@@ -148,7 +148,29 @@ describe('POST /api/v1/auth/forgot-password (UC-04)', { timeout: RESET_TEST_TIME
     expect(res.status).toBe(429);
     expect(res.body.error.code).toBe('RATE_LIMITED');
   });
+
+  it('counts each email separately from the same IP', async () => {
+    app = buildTestApp({ AUTH_RATE_LIMIT_MAX: 2 }, () => 'up', clock.now, mailer);
+    await forgot();
+    await forgot();
+    expect((await forgot('someone-else@khanco.example')).status).toBe(202);
+  });
 });
+
+describe(
+  'reset-password rate limit (ADR-007 decision 12)',
+  { timeout: RESET_TEST_TIMEOUT_MS },
+  () => {
+    it('limits reset attempts per IP, which also slows token guessing', async () => {
+      app = buildTestApp({ AUTH_RATE_LIMIT_MAX: 2 }, () => 'up', clock.now, mailer);
+      expect((await reset('guess-one')).status).toBe(400);
+      expect((await reset('guess-two')).status).toBe(400);
+      const res = await reset('guess-three');
+      expect(res.status).toBe(429);
+      expect(res.body.error.code).toBe('RATE_LIMITED');
+    });
+  },
+);
 
 describe('POST /api/v1/auth/reset-password (UC-04)', { timeout: RESET_TEST_TIMEOUT_MS }, () => {
   let token: string;
