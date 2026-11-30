@@ -18,6 +18,7 @@ import {
   TEST_DB_STARTUP_TIMEOUT_MS,
   clearTestDatabase,
   startTestDatabase,
+  UNSCOPED,
   stopTestDatabase,
 } from './testDatabase.js';
 
@@ -94,7 +95,9 @@ describe('POST /api/v1/auth/register (UC-01)', { timeout: AUTH_TEST_TIMEOUT_MS }
 
   it('stores the password as a bcrypt hash with cost 12', async () => {
     await register();
-    const user = await UserModel.findOne({ email: 'ahmed@khanco.example' }).select('+passwordHash');
+    const user = await UserModel.findOne({ email: 'ahmed@khanco.example' })
+      .setOptions(UNSCOPED)
+      .select('+passwordHash');
     expect(user?.passwordHash.startsWith('$2b$12$')).toBe(true);
     expect(await bcrypt.compare(STRONG_PASSWORD, user?.passwordHash ?? '')).toBe(true);
   });
@@ -109,7 +112,7 @@ describe('POST /api/v1/auth/register (UC-01)', { timeout: AUTH_TEST_TIMEOUT_MS }
     });
     // The transaction rolled back: the second workspace was never committed (SD 01 atomicity).
     expect(await WorkspaceModel.countDocuments()).toBe(1);
-    expect(await UserModel.countDocuments()).toBe(1);
+    expect(await UserModel.countDocuments().setOptions(UNSCOPED)).toBe(1);
   });
 
   it('reports each missing or invalid field', async () => {
@@ -134,7 +137,7 @@ describe('POST /api/v1/auth/register (UC-01)', { timeout: AUTH_TEST_TIMEOUT_MS }
     expect(res.status).toBe(400);
     const rules = errorResponseSchema.parse(res.body).error.details?.map((d) => d.rule);
     expect(rules).toContain(rule);
-    expect(await UserModel.countDocuments()).toBe(0);
+    expect(await UserModel.countDocuments().setOptions(UNSCOPED)).toBe(0);
     expect(await WorkspaceModel.countDocuments()).toBe(0);
   });
 
@@ -213,7 +216,9 @@ describe('POST /api/v1/auth/login (UC-02, C4)', { timeout: AUTH_TEST_TIMEOUT_MS 
   });
 
   it('returns 403 ACCOUNT_BLOCKED for a blocked account with the right password', async () => {
-    await UserModel.updateOne({ email: 'ahmed@khanco.example' }, { status: 'blocked' });
+    await UserModel.updateOne({ email: 'ahmed@khanco.example' }, { status: 'blocked' }).setOptions(
+      UNSCOPED,
+    );
     const res = await login();
     expect(res.status).toBe(403);
     expect(res.body.error).toEqual({
@@ -224,7 +229,9 @@ describe('POST /api/v1/auth/login (UC-02, C4)', { timeout: AUTH_TEST_TIMEOUT_MS 
   });
 
   it('does not reveal a blocked account to someone with the wrong password', async () => {
-    await UserModel.updateOne({ email: 'ahmed@khanco.example' }, { status: 'blocked' });
+    await UserModel.updateOne({ email: 'ahmed@khanco.example' }, { status: 'blocked' }).setOptions(
+      UNSCOPED,
+    );
     const res = await login(REGISTRATION.email, 'wrong-password-wrong');
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
@@ -316,7 +323,10 @@ describe(
     });
 
     it('rejects refresh for a user blocked after login', async () => {
-      await UserModel.updateOne({ email: 'ahmed@khanco.example' }, { status: 'blocked' });
+      await UserModel.updateOne(
+        { email: 'ahmed@khanco.example' },
+        { status: 'blocked' },
+      ).setOptions(UNSCOPED);
       const res = await refresh(cookie);
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('ACCOUNT_BLOCKED');
@@ -473,7 +483,7 @@ describe('requireAuth (SRS §3.4, C9)', { timeout: AUTH_TEST_TIMEOUT_MS }, () =>
   it('accepts a valid token and exposes user, workspace, role and session', async () => {
     const res = await probe(accessToken);
     expect(res.status).toBe(200);
-    const user = await UserModel.findOne({ email: 'ahmed@khanco.example' });
+    const user = await UserModel.findOne({ email: 'ahmed@khanco.example' }).setOptions(UNSCOPED);
     expect(res.body).toMatchObject({
       userId: user?._id.toString(),
       workspaceId: user?.workspaceId.toString(),
@@ -505,7 +515,7 @@ describe('requireAuth (SRS §3.4, C9)', { timeout: AUTH_TEST_TIMEOUT_MS }, () =>
   it('rejects a token signed with a different key', async () => {
     const forger = new AccessTokens('y'.repeat(48), ACCESS_TTL_SECONDS, clock.now);
     const session = await SessionModel.findOne();
-    const user = await UserModel.findOne();
+    const user = await UserModel.findOne().setOptions(UNSCOPED);
     const forged = await forger.sign({
       sub: user?._id.toString() ?? '',
       wid: user?.workspaceId.toString() ?? '',

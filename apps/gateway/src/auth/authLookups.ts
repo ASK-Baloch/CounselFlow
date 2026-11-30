@@ -7,7 +7,8 @@
  * anywhere outside `src/auth/`. Every other data access must go through workspace-scoped
  * functions.
  */
-import type { Types } from 'mongoose';
+import type { QueryOptions, Types } from 'mongoose';
+import { UNSCOPED_AUTH_LOOKUP_OPTION } from '../db/workspaceScopedPlugin.js';
 import {
   PasswordResetTokenModel,
   SessionModel,
@@ -19,14 +20,23 @@ import {
 
 type Id = Types.ObjectId | string;
 
+/**
+ * The only way past the workspace-scope plugin (src/db/workspaceScopedPlugin.ts). Auth code
+ * passes it on its unique-key user queries; nothing outside src/auth can import it (C13).
+ */
+export const AUTH_LOOKUP_OPTIONS: QueryOptions = { [UNSCOPED_AUTH_LOOKUP_OPTION]: true };
+
 /** Login (UC-02): unique key users.email. Includes passwordHash for verification. */
 export function findUserByEmailForAuth(email: string): Promise<UserDocument | null> {
-  return UserModel.findOne({ email }).select('+passwordHash').exec();
+  return UserModel.findOne({ email })
+    .setOptions(AUTH_LOOKUP_OPTIONS)
+    .select('+passwordHash')
+    .exec();
 }
 
 /** Refresh: the user behind a verified session, by unique key users._id. */
 export function findUserByIdForAuth(userId: Id): Promise<UserDocument | null> {
-  return UserModel.findById(userId).exec();
+  return UserModel.findById(userId).setOptions(AUTH_LOOKUP_OPTIONS).exec();
 }
 
 /** Refresh: the session for a presented refresh token, by unique key sessions.tokenHash. */

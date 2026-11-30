@@ -2,10 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type {
   LoginRequest,
   LoginResponse,
+  MeResponse,
   RegisterRequest,
   RegisterResponse,
 } from '@counselflow/shared';
-import mongoose from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import { findUserInWorkspace } from '../users/userRepository.js';
+import { getScopedWorkspace } from '../workspaces/workspaceRepository.js';
+import type { WorkspaceScope } from '../workspaces/workspaceScope.js';
 import { HttpError } from '../lib/httpError.js';
 import { UserModel, WorkspaceModel, type UserDocument } from '../models/index.js';
 import { findWorkspaceById } from '../workspaces/workspaceRepository.js';
@@ -222,6 +226,17 @@ export class AuthService {
       familyId: current.familyId,
       absoluteExpiresAt: current.absoluteExpiresAt,
     });
+  }
+
+  /** UC-02 step 8: the caller and their workspace, read through the workspace scope. */
+  async me(scope: WorkspaceScope, userId: string): Promise<MeResponse> {
+    const [user, workspace] = await Promise.all([
+      findUserInWorkspace(scope, new Types.ObjectId(userId)),
+      getScopedWorkspace(scope),
+    ]);
+    // The token is valid but its user or workspace is gone: treat the session as invalid.
+    if (!user || !workspace) throw tokenInvalid();
+    return { user: toPublicUser(user), workspace: toPublicWorkspace(workspace) };
   }
 
   /**

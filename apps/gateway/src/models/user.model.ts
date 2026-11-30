@@ -1,5 +1,6 @@
 import { USER_ROLES, USER_STATUSES } from '@counselflow/shared';
 import { Schema, model, type HydratedDocument, type InferSchemaType } from 'mongoose';
+import { workspaceScopedPlugin } from '../db/workspaceScopedPlugin.js';
 
 // SRS-06 and deviation C1: two roles, not Chapter 3's owner/attorney/paralegal.
 // Defined once in the shared package so the API contract and the database cannot drift.
@@ -48,6 +49,9 @@ const userSchema = new Schema(
 // Chapter 3 index summary: email (unique), workspaceId.
 userSchema.index({ email: 1 }, { unique: true });
 userSchema.index({ workspaceId: 1 });
+
+// SRS §3.4: every query on users must filter by workspaceId (auth lookups excepted, C13).
+userSchema.plugin(workspaceScopedPlugin);
 
 export type User = InferSchemaType<typeof userSchema>;
 export type UserDocument = HydratedDocument<User>;

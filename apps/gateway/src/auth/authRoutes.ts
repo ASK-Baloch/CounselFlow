@@ -4,19 +4,22 @@ import {
   registerRequestSchema,
   resetPasswordRequestSchema,
 } from '@counselflow/shared';
-import { Router, type Request } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { HttpError } from '../lib/httpError.js';
 import { requireSameOrigin } from '../middleware/requireSameOrigin.js';
 import { validateBody } from '../middleware/validateBody.js';
 import type { AuthService } from './authService.js';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './cookies.js';
+import { getWorkspaceScope, workspaceScope } from '../workspaces/workspaceScope.js';
 import type { PasswordResetService } from './passwordResetService.js';
+import { getAuthContext } from './requireAuth.js';
 import type { ClientInfo } from './sessions.js';
 
 export interface AuthRouterOptions {
   service: AuthService;
   resetService: PasswordResetService;
+  requireAuth: RequestHandler;
   webOrigin: string;
   secureCookies: boolean;
   rateLimitWindowMs: number;
@@ -41,7 +44,7 @@ function emailFromBody(req: Request): string {
 }
 
 export function authRouter(options: AuthRouterOptions): Router {
-  const { service, resetService, webOrigin, secureCookies } = options;
+  const { service, resetService, requireAuth, webOrigin, secureCookies } = options;
   const router = Router();
 
   // ADR-007 decision 12: a tighter limit per IP *and* email on credential endpoints, on top of
@@ -110,6 +113,11 @@ export function authRouter(options: AuthRouterOptions): Router {
       res.status(204).end();
     },
   );
+
+  // UC-02 step 8: the signed-in user and their workspace, loaded through the workspace scope.
+  router.get('/me', requireAuth, workspaceScope, async (_req, res) => {
+    res.json(await service.me(getWorkspaceScope(res), getAuthContext(res).userId));
+  });
 
   // UC-03: authenticated by the refresh cookie alone (no access token needed) and idempotent:
   // the cookie is always cleared and 204 returned, even if it was missing or already revoked.

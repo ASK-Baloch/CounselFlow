@@ -10,6 +10,7 @@ import {
   TEST_DB_STARTUP_TIMEOUT_MS,
   clearTestDatabase,
   startTestDatabase,
+  UNSCOPED,
   stopTestDatabase,
 } from './testDatabase.js';
 
@@ -96,16 +97,20 @@ describe('UserModel', () => {
 
   it('never returns passwordHash unless explicitly selected', async () => {
     const created = await createUser();
-    const plain = await UserModel.findById(created._id);
+    const plain = await UserModel.findById(created._id).setOptions(UNSCOPED);
     expect(plain?.passwordHash).toBeUndefined();
 
-    const withHash = await UserModel.findById(created._id).select('+passwordHash');
+    const withHash = await UserModel.findById(created._id)
+      .setOptions(UNSCOPED)
+      .select('+passwordHash');
     expect(withHash?.passwordHash).toBeDefined();
   });
 
   it('never serialises passwordHash to JSON, even when selected', async () => {
     const created = await createUser();
-    const withHash = await UserModel.findById(created._id).select('+passwordHash');
+    const withHash = await UserModel.findById(created._id)
+      .setOptions(UNSCOPED)
+      .select('+passwordHash');
     expect(JSON.stringify(withHash)).not.toContain('passwordHash');
   });
 });

@@ -1,5 +1,12 @@
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
+import { AUTH_LOOKUP_OPTIONS } from '../src/auth/authLookups.js';
+
+/**
+ * Tests inspect and arrange the users collection directly (e.g. block a user), which the
+ * workspace-scope plugin would reject. This test-only alias makes those bypasses visible.
+ */
+export const UNSCOPED = AUTH_LOOKUP_OPTIONS;
 import { connectDatabase, disconnectDatabase } from '../src/db/connection.js';
 import { ensureIndexes } from '../src/models/index.js';
 

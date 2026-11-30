@@ -15,6 +15,7 @@ import {
   TEST_DB_STARTUP_TIMEOUT_MS,
   clearTestDatabase,
   startTestDatabase,
+  UNSCOPED,
   stopTestDatabase,
 } from './testDatabase.js';
 
@@ -89,7 +90,7 @@ describe('POST /api/v1/auth/forgot-password (UC-04)', { timeout: RESET_TEST_TIME
   });
 
   it('sends nothing for a blocked account but still replies 202', async () => {
-    await UserModel.updateOne({ email: EMAIL }, { status: 'blocked' });
+    await UserModel.updateOne({ email: EMAIL }, { status: 'blocked' }).setOptions(UNSCOPED);
     const res = await forgot();
     expect(res.status).toBe(202);
     expect(mailer.sent).toHaveLength(0);
@@ -189,7 +190,9 @@ describe('POST /api/v1/auth/reset-password (UC-04)', { timeout: RESET_TEST_TIMEO
 
   it('stores the new password as a bcrypt cost-12 hash', async () => {
     await reset(token);
-    const user = await UserModel.findOne({ email: EMAIL }).select('+passwordHash');
+    const user = await UserModel.findOne({ email: EMAIL })
+      .setOptions(UNSCOPED)
+      .select('+passwordHash');
     expect(user?.passwordHash.startsWith('$2b$12$')).toBe(true);
   });
 

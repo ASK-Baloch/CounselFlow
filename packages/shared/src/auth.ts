@@ -98,6 +98,31 @@ export const resetPasswordRequestSchema = z.object({
 
 export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;
 
+// GET /api/v1/auth/me: the signed-in user and their workspace (UC-02 step 8).
+export const meResponseSchema = z.object({
+  user: publicUserSchema,
+  workspace: publicWorkspaceSchema,
+});
+
+export type MeResponse = z.infer<typeof meResponseSchema>;
+
+// GET /api/v1/workspaces/current: the workspace summary for the dashboard (UC-02 step 8).
+export const currentWorkspaceResponseSchema = z.object({
+  workspace: publicWorkspaceSchema,
+  userCount: z.number().int().nonnegative(),
+});
+
+export type CurrentWorkspaceResponse = z.infer<typeof currentWorkspaceResponseSchema>;
+
+// PATCH /api/v1/users/:id/role (SRS-07).
+export const changeRoleRequestSchema = z.object({ role: z.enum(USER_ROLES) });
+
+export type ChangeRoleRequest = z.infer<typeof changeRoleRequestSchema>;
+
+export const changeRoleResponseSchema = z.object({ user: publicUserSchema });
+
+export type ChangeRoleResponse = z.infer<typeof changeRoleResponseSchema>;
+
 export const loginResponseSchema = accessTokenResponseSchema.extend({
   user: publicUserSchema,
   workspace: publicWorkspaceSchema,

@@ -11,6 +11,7 @@ import type { Mailer } from '../mail/mailer.js';
 import { PasswordResetTokenModel, SessionModel, UserModel } from '../models/index.js';
 import { findWorkspaceById } from '../workspaces/workspaceRepository.js';
 import {
+  AUTH_LOOKUP_OPTIONS,
   findResetTokenByHash,
   findUserByEmailForAuth,
   findUserByIdForAuth,
@@ -124,8 +125,11 @@ export class PasswordResetService {
         await UserModel.updateOne(
           { _id: user._id },
           { $set: { passwordHash, failedLoginCount: 0, lockedUntil: null } },
-          { session: dbSession },
-        ).exec();
+        )
+          // No workspace scope exists during a reset; one user by unique _id (C13).
+          .setOptions(AUTH_LOOKUP_OPTIONS)
+          .session(dbSession)
+          .exec();
         await SessionModel.updateMany(
           { userId: user._id, revokedAt: null },
           { $set: { revokedAt: now } },

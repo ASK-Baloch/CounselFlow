@@ -4,6 +4,10 @@ import type { GatewayHealthResponse } from '@counselflow/shared';
 import { authRouter } from './auth/authRoutes.js';
 import { AuthService } from './auth/authService.js';
 import { PasswordResetService } from './auth/passwordResetService.js';
+import { requireAuth } from './auth/requireAuth.js';
+import { userRouter } from './users/userRoutes.js';
+import { UserService } from './users/userService.js';
+import { workspaceRouter } from './workspaces/workspaceRoutes.js';
 import { AccessTokens } from './auth/tokens.js';
 import type { Env } from './config/env.js';
 import type { DatabaseStatus } from './db/connection.js';
@@ -104,17 +108,21 @@ export function createApp({
     logger,
     now,
   );
+  const authenticated = requireAuth(tokens, now);
   app.use(
     '/api/v1/auth',
     authRouter({
       service: authService,
       resetService,
+      requireAuth: authenticated,
       webOrigin: config.WEB_ORIGIN,
       secureCookies: config.NODE_ENV === 'production',
       rateLimitWindowMs: config.RATE_LIMIT_WINDOW_MS,
       authRateLimitMax: config.AUTH_RATE_LIMIT_MAX,
     }),
   );
+  app.use('/api/v1/workspaces', workspaceRouter(authenticated));
+  app.use('/api/v1/users', userRouter(new UserService(now), authenticated));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
