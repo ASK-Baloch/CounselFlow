@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   LoginRequest,
   LoginResponse,
@@ -29,6 +30,7 @@ const DUPLICATE_KEY_ERROR = 11000;
 export interface AuthServiceConfig {
   bcryptCost: number;
   refreshTokenTtlSeconds: number;
+  sessionAbsoluteTtlSeconds: number;
   lockout: LockoutPolicy;
 }
 
@@ -52,6 +54,14 @@ function accountBlocked(): HttpError {
     403,
     'ACCOUNT_BLOCKED',
     'Your account has been deactivated. Please contact your administrator.',
+  );
+}
+
+function workspaceInactive(): HttpError {
+  return new HttpError(
+    403,
+    'WORKSPACE_INACTIVE',
+    "Your organization's workspace has been deactivated. Please contact your administrator.",
   );
 }
 
@@ -143,16 +153,20 @@ export class AuthService {
       await recordFailedLogin(user._id, now, this.config.lockout);
       throw invalidCredentials(lockoutMinutes);
     }
-    // Checked only after the password is proven, so a blocked status never leaks to a guesser.
+    // Status checks run only after the password is proven, so neither a blocked account nor an
+    // inactive workspace is revealed to someone guessing passwords.
     if (user.status === 'blocked') throw accountBlocked();
-
     const workspace = await findWorkspaceById(user.workspaceId);
     if (!workspace) throw new Error(`Workspace missing for user ${user._id.toString()}`);
+    if (!workspace.isActive) throw workspaceInactive();
 
     await recordSuccessfulLogin(user._id, now);
     user.lastLoginAt = now;
 
-    const { body: tokenBody, session } = await this.openSession(user, client);
+    const { body: tokenBody, session } = await this.openSession(user, client, {
+      familyId: randomUUID(),
+      absoluteExpiresAt: new Date(now.getTime() + this.config.sessionAbsoluteTtlSeconds * 1000),
+    });
     return {
       body: { ...tokenBody, user: toPublicUser(user), workspace: toPublicWorkspace(workspace) },
       session,
@@ -178,6 +192,11 @@ export class AuthService {
       throw tokenInvalid();
     }
     if (current.expiresAt <= now) throw tokenInvalid();
+    if (current.absoluteExpiresAt <= now) {
+      // ADR-007 decision 3: 30 days after the original login, the user must log in again.
+      await revokeFamily(current.familyId, now);
+      throw tokenInvalid();
+    }
     if (!(await consumeSession(current._id, now))) {
       // Lost a race with another request using the same token: also treated as reuse.
       await revokeFamily(current.familyId, now);
@@ -193,30 +212,45 @@ export class AuthService {
       await revokeFamily(current.familyId, now);
       throw accountBlocked();
     }
+    const workspace = await findWorkspaceById(user.workspaceId);
+    if (!workspace?.isActive) {
+      await revokeFamily(current.familyId, now);
+      throw workspaceInactive();
+    }
 
-    return this.openSession(user, client, current.familyId);
+    return this.openSession(user, client, {
+      familyId: current.familyId,
+      absoluteExpiresAt: current.absoluteExpiresAt,
+    });
   }
 
-  /** UC-03 / SRS-10 / C9: revokes the whole session family so the access token dies at once. */
-  async logout(familyId: string): Promise<void> {
-    await revokeFamily(familyId, this.now());
+  /**
+   * UC-03 / SRS-10 / C9: authenticated by the refresh cookie alone. Revokes the whole session
+   * family, so the access token (whose `sid` is in that family) stops working at once.
+   * Idempotent: a missing, unknown or already-revoked token is simply a no-op.
+   */
+  async logout(refreshToken: string | undefined): Promise<void> {
+    if (!refreshToken) return;
+    const session = await findSessionByTokenHash(hashToken(refreshToken));
+    if (session) await revokeFamily(session.familyId, this.now());
   }
 
   private async openSession(
     user: UserDocument,
     client: ClientInfo,
-    familyId?: string,
+    family: { familyId: string; absoluteExpiresAt: Date },
   ): Promise<{
     body: Pick<LoginResponse, 'accessToken' | 'tokenType' | 'expiresIn'>;
     session: SessionTokens;
   }> {
-    const refreshExpiresAt = new Date(
-      this.now().getTime() + this.config.refreshTokenTtlSeconds * 1000,
-    );
+    // Sliding 7-day idle timeout, never beyond the family's 30-day absolute cap.
+    const slidingExpiry = this.now().getTime() + this.config.refreshTokenTtlSeconds * 1000;
+    const refreshExpiresAt = new Date(Math.min(slidingExpiry, family.absoluteExpiresAt.getTime()));
     const { session, refreshToken } = await issueSession({
       userId: user._id,
-      familyId,
+      familyId: family.familyId,
       expiresAt: refreshExpiresAt,
+      absoluteExpiresAt: family.absoluteExpiresAt,
       client,
     });
     const accessToken = await this.tokens.sign({

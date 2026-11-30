@@ -8,7 +8,10 @@ const sessionSchema = new Schema(
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     tokenHash: { type: String, required: true },
     familyId: { type: String, required: true },
+    // Sliding idle timeout (7 days), extended on each rotation but never past absoluteExpiresAt.
     expiresAt: { type: Date, required: true },
+    // ADR-007 decision 3: 30 days after the family's original login; copied to every rotation.
+    absoluteExpiresAt: { type: Date, required: true },
     revokedAt: { type: Date, default: null },
     ipAddress: { type: String, default: null },
     userAgent: { type: String, default: null },

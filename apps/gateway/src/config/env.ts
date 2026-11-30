@@ -7,6 +7,7 @@ const SRS_RATE_LIMIT_MAX = 100;
 // ADR-007 decisions 2, 3 and 12, and resolution C4.
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
+const SESSION_ABSOLUTE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const AUTH_RATE_LIMIT_MAX = 10;
 const LOGIN_MAX_FAILED_ATTEMPTS = 3;
 const LOGIN_LOCKOUT_SECONDS = 15 * 60;
@@ -38,6 +39,11 @@ const envSchema = z.object({
     }),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(ACCESS_TOKEN_TTL_SECONDS),
   REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(REFRESH_TOKEN_TTL_SECONDS),
+  SESSION_ABSOLUTE_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(SESSION_ABSOLUTE_TTL_SECONDS),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(AUTH_RATE_LIMIT_MAX),
   LOGIN_MAX_FAILED_ATTEMPTS: z.coerce.number().int().positive().default(LOGIN_MAX_FAILED_ATTEMPTS),
   LOGIN_LOCKOUT_SECONDS: z.coerce.number().int().positive().default(LOGIN_LOCKOUT_SECONDS),

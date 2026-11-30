@@ -4,12 +4,16 @@ import {
   registerResponseSchema,
 } from '@counselflow/shared';
 import bcrypt from 'bcrypt';
-import type { Express } from 'express';
+import express, { type Express } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { REFRESH_COOKIE_NAME } from '../src/auth/cookies.js';
+import { getAuthContext, requireAuth } from '../src/auth/requireAuth.js';
+import { AccessTokens } from '../src/auth/tokens.js';
+import { createLogger } from '../src/lib/logger.js';
+import { createErrorHandler } from '../src/middleware/errorHandler.js';
 import { SessionModel, UserModel, WorkspaceModel } from '../src/models/index.js';
-import { TEST_WEB_ORIGIN, TestClock, buildTestApp } from './helpers.js';
+import { TEST_JWT_SECRET, TEST_WEB_ORIGIN, TestClock, buildTestApp } from './helpers.js';
 import {
   TEST_DB_STARTUP_TIMEOUT_MS,
   clearTestDatabase,
@@ -226,6 +230,26 @@ describe('POST /api/v1/auth/login (UC-02, C4)', { timeout: AUTH_TEST_TIMEOUT_MS 
     expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
   });
 
+  it('returns 403 WORKSPACE_INACTIVE when the workspace is deactivated', async () => {
+    await WorkspaceModel.updateOne({}, { isActive: false });
+    const res = await login();
+    expect(res.status).toBe(403);
+    expect(res.body.error).toEqual({
+      code: 'WORKSPACE_INACTIVE',
+      message:
+        "Your organization's workspace has been deactivated. Please contact your administrator.",
+    });
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(await SessionModel.countDocuments()).toBe(0);
+  });
+
+  it('does not reveal an inactive workspace to someone with the wrong password', async () => {
+    await WorkspaceModel.updateOne({}, { isActive: false });
+    const res = await login(REGISTRATION.email, 'wrong-password-wrong');
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
+  });
+
   it('rate-limits credential attempts per IP and email (ADR-007 decision 12)', async () => {
     app = buildTestApp({ AUTH_RATE_LIMIT_MAX: 2 }, () => 'up', clock.now);
     await login(REGISTRATION.email, 'wrong-password-wrong');
@@ -297,6 +321,62 @@ describe(
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('ACCOUNT_BLOCKED');
     });
+
+    it('rejects refresh when the workspace was deactivated after login', async () => {
+      await WorkspaceModel.updateOne({}, { isActive: false });
+      const res = await refresh(cookie);
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('WORKSPACE_INACTIVE');
+      expect(await SessionModel.countDocuments({ revokedAt: null })).toBe(0);
+    });
+
+    it('slides the 7-day idle timeout but stops at the 30-day absolute cap', async () => {
+      const SIX_DAYS = 6 * 24 * 60 * 60;
+      const loginTime = clock.now().getTime();
+      let current = cookie;
+      // Refreshing every 6 days keeps the session alive (each refresh extends the idle timeout)...
+      for (let day = 6; day <= 24; day += 6) {
+        clock.advanceSeconds(SIX_DAYS);
+        const res = await refresh(current);
+        expect(res.status, `refresh on day ${day}`).toBe(200);
+        current = refreshCookieFrom(res);
+      }
+      // ...but the latest session's expiry is capped at login + 30 days, not day 24 + 7 days.
+      const latest = await SessionModel.findOne({ revokedAt: null });
+      const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+      expect(latest?.expiresAt.getTime()).toBe(loginTime + thirtyDaysMs);
+      expect(latest?.absoluteExpiresAt.getTime()).toBe(loginTime + thirtyDaysMs);
+
+      clock.advanceSeconds(SIX_DAYS); // day 30
+      const res = await refresh(current);
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe('TOKEN_INVALID');
+    });
+
+    it('rejects refresh past the absolute cap even if the idle timeout has not passed', async () => {
+      const session = await SessionModel.findOne({ revokedAt: null });
+      // Simulate a session whose idle expiry is still in the future but whose cap has passed.
+      await SessionModel.updateOne(
+        { _id: session?._id },
+        { absoluteExpiresAt: new Date(clock.now().getTime() - 1000) },
+      );
+      const res = await refresh(cookie);
+      expect(res.status).toBe(401);
+      expect(await SessionModel.countDocuments({ revokedAt: null })).toBe(0);
+    });
+
+    it('lets the user log in again after the cap, starting a new 30-day family', async () => {
+      clock.advanceSeconds(31 * 24 * 60 * 60);
+      expect((await refresh(cookie)).status).toBe(401);
+      const res = await login();
+      expect(res.status).toBe(200);
+      // The expired session from the first login still exists (expiry alone rejects it), so
+      // take the newest one.
+      const fresh = await SessionModel.findOne().sort({ createdAt: -1 });
+      expect(fresh?.absoluteExpiresAt.getTime()).toBe(
+        clock.now().getTime() + 30 * 24 * 60 * 60 * 1000,
+      );
+    });
   },
 );
 
@@ -311,25 +391,24 @@ describe('POST /api/v1/auth/logout (UC-03, C9)', { timeout: AUTH_TEST_TIMEOUT_MS
     cookie = refreshCookieFrom(res);
   });
 
-  function logout(token = accessToken) {
-    return request(app)
-      .post('/api/v1/auth/logout')
-      .set('Origin', TEST_WEB_ORIGIN)
-      .set('Authorization', `Bearer ${token}`);
+  function logout(withCookie: string | null = cookie) {
+    const req = request(app).post('/api/v1/auth/logout').set('Origin', TEST_WEB_ORIGIN);
+    return withCookie ? req.set('Cookie', cookiePair(withCookie)) : req;
   }
 
-  it('returns 204, clears the cookie and revokes the session', async () => {
+  it('uses the refresh cookie alone: 204, cookie cleared, session family revoked', async () => {
     const res = await logout();
     expect(res.status).toBe(204);
     expect(refreshCookieFrom(res)).toMatch(/Expires=Thu, 01 Jan 1970/);
     expect(await SessionModel.countDocuments({ revokedAt: null })).toBe(0);
   });
 
-  it('invalidates the access token immediately, before it expires', async () => {
+  it('invalidates the access token immediately, before it expires (C9)', async () => {
+    expect((await probe(accessToken)).status).toBe(200);
     await logout();
-    const reuse = await logout();
-    expect(reuse.status).toBe(401);
-    expect(reuse.body.error.code).toBe('TOKEN_INVALID');
+    const res = await probe(accessToken);
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('TOKEN_INVALID');
   });
 
   it('invalidates the refresh token too', async () => {
@@ -337,22 +416,102 @@ describe('POST /api/v1/auth/logout (UC-03, C9)', { timeout: AUTH_TEST_TIMEOUT_MS
     expect((await refresh(cookie)).status).toBe(401);
   });
 
-  it('requires an access token', async () => {
-    const res = await request(app).post('/api/v1/auth/logout').set('Origin', TEST_WEB_ORIGIN);
+  it('is idempotent: a second logout with the same cookie still returns 204', async () => {
+    await logout();
+    const again = await logout();
+    expect(again.status).toBe(204);
+    expect(refreshCookieFrom(again)).toMatch(/Expires=Thu, 01 Jan 1970/);
+  });
+
+  it('returns 204 and clears the cookie even with no cookie at all', async () => {
+    const res = await logout(null);
+    expect(res.status).toBe(204);
+    expect(refreshCookieFrom(res)).toMatch(/Expires=Thu, 01 Jan 1970/);
+    // Nothing was revoked: the logged-in session is untouched.
+    expect(await SessionModel.countDocuments({ revokedAt: null })).toBe(1);
+  });
+
+  it('does not need an access token', async () => {
+    const res = await logout();
+    expect(res.status).toBe(204);
+  });
+
+  it('rejects a request from another origin (CSRF) and keeps the session', async () => {
+    const res = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Origin', 'https://evil.example')
+      .set('Cookie', cookiePair(cookie));
+    expect(res.status).toBe(403);
+    expect(await SessionModel.countDocuments({ revokedAt: null })).toBe(1);
+  });
+});
+
+// requireAuth guards every protected route from slice 1e on; probe it directly here.
+function probeApp(): Express {
+  const tokens = new AccessTokens(TEST_JWT_SECRET, ACCESS_TTL_SECONDS, clock.now);
+  const probe = express();
+  probe.get('/probe', requireAuth(tokens, clock.now), (_req, res) => {
+    res.json(getAuthContext(res));
+  });
+  probe.use(createErrorHandler(createLogger('silent')));
+  return probe;
+}
+
+function probe(token?: string) {
+  const req = request(probeApp()).get('/probe');
+  return token ? req.set('Authorization', `Bearer ${token}`) : req;
+}
+
+describe('requireAuth (SRS §3.4, C9)', { timeout: AUTH_TEST_TIMEOUT_MS }, () => {
+  let accessToken: string;
+
+  beforeEach(async () => {
+    await register();
+    accessToken = (await login()).body.accessToken as string;
+  });
+
+  it('accepts a valid token and exposes user, workspace, role and session', async () => {
+    const res = await probe(accessToken);
+    expect(res.status).toBe(200);
+    const user = await UserModel.findOne({ email: 'ahmed@khanco.example' });
+    expect(res.body).toMatchObject({
+      userId: user?._id.toString(),
+      workspaceId: user?.workspaceId.toString(),
+      role: 'admin',
+    });
+  });
+
+  it('returns 401 UNAUTHORIZED without a token', async () => {
+    const res = await probe();
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('UNAUTHORIZED');
   });
 
-  it('rejects a tampered access token', async () => {
+  it('rejects a tampered token', async () => {
     const [header, payload, signature] = accessToken.split('.');
     const flipped = `${signature?.[0] === 'A' ? 'B' : 'A'}${signature?.slice(1) ?? ''}`;
-    expect((await logout(`${header}.${payload}.${flipped}`)).status).toBe(401);
-  });
-
-  it('rejects an expired access token (SRS §3.4)', async () => {
-    clock.advanceSeconds(ACCESS_TTL_SECONDS + 1);
-    const res = await logout();
+    const res = await probe(`${header}.${payload}.${flipped}`);
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('TOKEN_INVALID');
+  });
+
+  it('rejects an expired token', async () => {
+    clock.advanceSeconds(ACCESS_TTL_SECONDS + 1);
+    const res = await probe(accessToken);
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('TOKEN_INVALID');
+  });
+
+  it('rejects a token signed with a different key', async () => {
+    const forger = new AccessTokens('y'.repeat(48), ACCESS_TTL_SECONDS, clock.now);
+    const session = await SessionModel.findOne();
+    const user = await UserModel.findOne();
+    const forged = await forger.sign({
+      sub: user?._id.toString() ?? '',
+      wid: user?.workspaceId.toString() ?? '',
+      role: 'admin',
+      sid: session?._id.toString() ?? '',
+    });
+    expect((await probe(forged)).status).toBe(401);
   });
 });

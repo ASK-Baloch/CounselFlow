@@ -21,6 +21,7 @@ export type AppConfig = Pick<
   | 'JWT_ACCESS_SECRET'
   | 'ACCESS_TOKEN_TTL_SECONDS'
   | 'REFRESH_TOKEN_TTL_SECONDS'
+  | 'SESSION_ABSOLUTE_TTL_SECONDS'
   | 'AUTH_RATE_LIMIT_MAX'
   | 'LOGIN_MAX_FAILED_ATTEMPTS'
   | 'LOGIN_LOCKOUT_SECONDS'
@@ -68,6 +69,7 @@ export function createApp({
     {
       bcryptCost: config.BCRYPT_COST,
       refreshTokenTtlSeconds: config.REFRESH_TOKEN_TTL_SECONDS,
+      sessionAbsoluteTtlSeconds: config.SESSION_ABSOLUTE_TTL_SECONDS,
       lockout: {
         maxFailedAttempts: config.LOGIN_MAX_FAILED_ATTEMPTS,
         lockoutMs: config.LOGIN_LOCKOUT_SECONDS * 1000,
@@ -80,8 +82,6 @@ export function createApp({
     '/api/v1/auth',
     authRouter({
       service: authService,
-      tokens,
-      now,
       webOrigin: config.WEB_ORIGIN,
       secureCookies: config.NODE_ENV === 'production',
       rateLimitWindowMs: config.RATE_LIMIT_WINDOW_MS,

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Types } from 'mongoose';
 import { SessionModel, type SessionDocument } from '../models/index.js';
 import { generateOpaqueToken, hashToken } from './tokens.js';
@@ -18,17 +17,19 @@ export interface IssuedSession {
 
 export async function issueSession(params: {
   userId: Types.ObjectId;
-  familyId?: string;
+  /** A new login passes a fresh family; a refresh passes the existing one. */
+  familyId: string;
   expiresAt: Date;
+  absoluteExpiresAt: Date;
   client: ClientInfo;
 }): Promise<IssuedSession> {
   const refreshToken = generateOpaqueToken();
   const session = await SessionModel.create({
     userId: params.userId,
     tokenHash: hashToken(refreshToken),
-    // A new login starts a new rotation family; a refresh continues the existing one.
-    familyId: params.familyId ?? randomUUID(),
+    familyId: params.familyId,
     expiresAt: params.expiresAt,
+    absoluteExpiresAt: params.absoluteExpiresAt,
     ipAddress: params.client.ipAddress,
     userAgent: params.client.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
   });

@@ -6,14 +6,10 @@ import { requireSameOrigin } from '../middleware/requireSameOrigin.js';
 import { validateBody } from '../middleware/validateBody.js';
 import type { AuthService } from './authService.js';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './cookies.js';
-import { getAuthContext, requireAuth } from './requireAuth.js';
 import type { ClientInfo } from './sessions.js';
-import type { AccessTokens } from './tokens.js';
 
 export interface AuthRouterOptions {
   service: AuthService;
-  tokens: AccessTokens;
-  now: () => Date;
   webOrigin: string;
   secureCookies: boolean;
   rateLimitWindowMs: number;
@@ -38,7 +34,7 @@ function emailFromBody(req: Request): string {
 }
 
 export function authRouter(options: AuthRouterOptions): Router {
-  const { service, tokens, now, webOrigin, secureCookies } = options;
+  const { service, webOrigin, secureCookies } = options;
   const router = Router();
 
   // ADR-007 decision 12: a tighter limit per IP *and* email on credential endpoints, on top of
@@ -84,16 +80,16 @@ export function authRouter(options: AuthRouterOptions): Router {
     }
   });
 
-  router.post(
-    '/logout',
-    requireSameOrigin(webOrigin),
-    requireAuth(tokens, now),
-    async (_req, res) => {
-      await service.logout(getAuthContext(res).familyId);
+  // UC-03: authenticated by the refresh cookie alone (no access token needed) and idempotent:
+  // the cookie is always cleared and 204 returned, even if it was missing or already revoked.
+  router.post('/logout', requireSameOrigin(webOrigin), async (req, res) => {
+    try {
+      await service.logout(readRefreshCookie(req));
+    } finally {
       clearRefreshCookie(res, secureCookies);
-      res.status(204).end();
-    },
-  );
+    }
+    res.status(204).end();
+  });
 
   return router;
 }

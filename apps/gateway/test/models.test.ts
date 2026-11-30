@@ -117,6 +117,7 @@ describe('SessionModel', () => {
       userId: user._id,
       familyId: 'family-1',
       expiresAt: new Date(Date.now() + THIRTY_MINUTES_MS),
+      absoluteExpiresAt: new Date(Date.now() + THIRTY_MINUTES_MS),
     };
     await SessionModel.create({ ...base, tokenHash: 'hash-a' });
     const err = await SessionModel.create({ ...base, tokenHash: 'hash-a' }).catch(
@@ -131,10 +132,21 @@ describe('SessionModel', () => {
       tokenHash: 'hash-b',
       familyId: 'family-2',
       expiresAt: new Date(Date.now() + THIRTY_MINUTES_MS),
+      absoluteExpiresAt: new Date(Date.now() + THIRTY_MINUTES_MS),
     });
     expect(session.revokedAt).toBeNull();
     expect(session.ipAddress).toBeNull();
     expect(session.userAgent).toBeNull();
+  });
+
+  it('requires absoluteExpiresAt (ADR-007 decision 3)', async () => {
+    const err = await SessionModel.create({
+      userId: new Types.ObjectId(),
+      tokenHash: 'hash-c',
+      familyId: 'family-3',
+      expiresAt: new Date(Date.now() + THIRTY_MINUTES_MS),
+    }).catch((e: unknown) => e);
+    expect(err instanceof Error ? err.message : '').toContain('absoluteExpiresAt');
   });
 
   it('has no raw token field (deviation C6)', () => {
