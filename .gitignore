@@ -25,3 +25,6 @@ __pycache__/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# development mail outbox (contains live reset links)
+.dev-mail/

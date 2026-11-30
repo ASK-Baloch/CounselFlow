@@ -76,6 +76,28 @@ export const accessTokenResponseSchema = z.object({
 
 export type AccessTokenResponse = z.infer<typeof accessTokenResponseSchema>;
 
+// UC-04: the request form takes only the registered email.
+export const forgotPasswordRequestSchema = z.object({ email: emailSchema });
+
+export type ForgotPasswordRequest = z.infer<typeof forgotPasswordRequestSchema>;
+
+// UC-04 alternative 1: the same reply whether or not the email is registered.
+export const FORGOT_PASSWORD_MESSAGE = 'If this email is registered, a reset link will be sent.';
+
+export const forgotPasswordResponseSchema = z.object({ message: z.string() });
+
+export type ForgotPasswordResponse = z.infer<typeof forgotPasswordResponseSchema>;
+
+// Reset tokens are 32 random bytes in base64url (43 characters); the bound only stops junk.
+const RESET_TOKEN_MAX_LENGTH = 128;
+
+export const resetPasswordRequestSchema = z.object({
+  token: z.string().min(1, 'The reset link is missing its token.').max(RESET_TOKEN_MAX_LENGTH),
+  password: passwordInputSchema,
+});
+
+export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;
+
 export const loginResponseSchema = accessTokenResponseSchema.extend({
   user: publicUserSchema,
   workspace: publicWorkspaceSchema,

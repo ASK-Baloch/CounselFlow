@@ -1,4 +1,9 @@
-import { loginRequestSchema, registerRequestSchema } from '@counselflow/shared';
+import {
+  forgotPasswordRequestSchema,
+  loginRequestSchema,
+  registerRequestSchema,
+  resetPasswordRequestSchema,
+} from '@counselflow/shared';
 import { Router, type Request } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { HttpError } from '../lib/httpError.js';
@@ -6,10 +11,12 @@ import { requireSameOrigin } from '../middleware/requireSameOrigin.js';
 import { validateBody } from '../middleware/validateBody.js';
 import type { AuthService } from './authService.js';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './cookies.js';
+import type { PasswordResetService } from './passwordResetService.js';
 import type { ClientInfo } from './sessions.js';
 
 export interface AuthRouterOptions {
   service: AuthService;
+  resetService: PasswordResetService;
   webOrigin: string;
   secureCookies: boolean;
   rateLimitWindowMs: number;
@@ -34,7 +41,7 @@ function emailFromBody(req: Request): string {
 }
 
 export function authRouter(options: AuthRouterOptions): Router {
-  const { service, webOrigin, secureCookies } = options;
+  const { service, resetService, webOrigin, secureCookies } = options;
   const router = Router();
 
   // ADR-007 decision 12: a tighter limit per IP *and* email on credential endpoints, on top of
@@ -78,6 +85,24 @@ export function authRouter(options: AuthRouterOptions): Router {
       clearRefreshCookie(res, secureCookies);
       throw err;
     }
+  });
+
+  // UC-04 / C10: public; the same 202 reply whether or not the email is registered.
+  router.post(
+    '/forgot-password',
+    credentialLimit,
+    validateBody(forgotPasswordRequestSchema),
+    async (req, res) => {
+      res
+        .status(202)
+        .json(await resetService.requestReset(forgotPasswordRequestSchema.parse(req.body)));
+    },
+  );
+
+  // UC-04 / C10: authenticated by the reset token in the body, not by a session.
+  router.post('/reset-password', validateBody(resetPasswordRequestSchema), async (req, res) => {
+    await resetService.resetPassword(resetPasswordRequestSchema.parse(req.body));
+    res.status(204).end();
   });
 
   // UC-03: authenticated by the refresh cookie alone (no access token needed) and idempotent:

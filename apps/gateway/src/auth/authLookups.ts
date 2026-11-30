@@ -9,8 +9,10 @@
  */
 import type { Types } from 'mongoose';
 import {
+  PasswordResetTokenModel,
   SessionModel,
   UserModel,
+  type PasswordResetTokenDocument,
   type SessionDocument,
   type UserDocument,
 } from '../models/index.js';
@@ -30,6 +32,13 @@ export function findUserByIdForAuth(userId: Id): Promise<UserDocument | null> {
 /** Refresh: the session for a presented refresh token, by unique key sessions.tokenHash. */
 export function findSessionByTokenHash(tokenHash: string): Promise<SessionDocument | null> {
   return SessionModel.findOne({ tokenHash }).exec();
+}
+
+/** Password reset (UC-04): the token for a presented link, by password_reset_tokens.tokenHash. */
+export function findResetTokenByHash(
+  tokenHash: string,
+): Promise<PasswordResetTokenDocument | null> {
+  return PasswordResetTokenModel.findOne({ tokenHash }).exec();
 }
 
 /** requireAuth (C9): the session named by a verified access token's `sid`, by sessions._id. */

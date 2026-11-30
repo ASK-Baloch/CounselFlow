@@ -3,9 +3,12 @@ import type { Logger } from 'pino';
 import type { GatewayHealthResponse } from '@counselflow/shared';
 import { authRouter } from './auth/authRoutes.js';
 import { AuthService } from './auth/authService.js';
+import { PasswordResetService } from './auth/passwordResetService.js';
 import { AccessTokens } from './auth/tokens.js';
 import type { Env } from './config/env.js';
 import type { DatabaseStatus } from './db/connection.js';
+import { FileMailer } from './mail/fileMailer.js';
+import type { Mailer } from './mail/mailer.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { sanitizeBody } from './middleware/sanitizeBody.js';
@@ -26,6 +29,9 @@ export type AppConfig = Pick<
   | 'LOGIN_MAX_FAILED_ATTEMPTS'
   | 'LOGIN_LOCKOUT_SECONDS'
   | 'BCRYPT_COST'
+  | 'PASSWORD_RESET_TTL_SECONDS'
+  | 'MAIL_TRANSPORT'
+  | 'DEV_MAIL_DIR'
 >;
 
 export interface AppDependencies {
@@ -34,13 +40,18 @@ export interface AppDependencies {
   getDatabaseStatus: () => DatabaseStatus;
   /** Injectable clock so tests can move time (token expiry, lockout) without waiting. */
   now?: () => Date;
+  /** Injectable mailer for tests; defaults to the transport named by MAIL_TRANSPORT. */
+  mailer?: Mailer;
 }
+
+const SECONDS_PER_MINUTE = 60;
 
 export function createApp({
   config,
   logger,
   getDatabaseStatus,
   now = () => new Date(),
+  mailer,
 }: AppDependencies): Express {
   const app = express();
   app.disable('x-powered-by');
@@ -78,10 +89,26 @@ export function createApp({
     tokens,
     now,
   );
+  const resetService = new PasswordResetService(
+    {
+      bcryptCost: config.BCRYPT_COST,
+      ttlSeconds: config.PASSWORD_RESET_TTL_SECONDS,
+      resetPageUrl: `${config.WEB_ORIGIN}/reset-password`,
+    },
+    mailer ??
+      new FileMailer(
+        config.DEV_MAIL_DIR,
+        Math.round(config.PASSWORD_RESET_TTL_SECONDS / SECONDS_PER_MINUTE),
+        now,
+      ),
+    logger,
+    now,
+  );
   app.use(
     '/api/v1/auth',
     authRouter({
       service: authService,
+      resetService,
       webOrigin: config.WEB_ORIGIN,
       secureCookies: config.NODE_ENV === 'production',
       rateLimitWindowMs: config.RATE_LIMIT_WINDOW_MS,

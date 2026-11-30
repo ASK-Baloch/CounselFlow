@@ -25,7 +25,14 @@ describe('loadEnv', () => {
       LOGIN_MAX_FAILED_ATTEMPTS: 3,
       LOGIN_LOCKOUT_SECONDS: 900,
       BCRYPT_COST: 12,
+      PASSWORD_RESET_TTL_SECONDS: 1800,
+      MAIL_TRANSPORT: 'file',
+      DEV_MAIL_DIR: '.dev-mail',
     });
+  });
+
+  it('refuses the development file mailer in production', () => {
+    expect(() => loadEnv({ ...required, NODE_ENV: 'production' })).toThrow(/MAIL_TRANSPORT/);
   });
 
   it('rejects a JWT secret shorter than 32 bytes', () => {
