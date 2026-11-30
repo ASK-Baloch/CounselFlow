@@ -9,6 +9,8 @@ You are working on CounselFlow, a final-year project (FUUAST BSCS 2023–2027) t
 3. `docs/openapi.yaml`, the API contract.
 4. Official documentation for each library or service in use.
 
+The original SRS, Proposal and Chapter 3 PDFs are kept out of git and read from `E:\documents\CounselFlow\`. `docs/fyp1/phase1-baseline.md` is the committed Phase 1 extract; where it and the originals disagree, the originals win.
+
 Never use the "Master Dossier" numbering. If the code and these documents disagree, stop and report the conflict. Do not silently pick one.
 
 ## 2. Locked stack (do not change without an ADR)
@@ -51,6 +53,7 @@ Never mark work as done while tests fail, while code is commented out to make te
 - Before committing to `develop`, make sure lint, type check, tests, and build pass locally, so CI stays green.
 - Write commit messages in Conventional Commits format, e.g. `feat(gateway): add refresh token rotation`, imperative mood, scoped. Each commit should be atomic.
 - Do not commit, push, rebase, force-push, or delete branches unless explicitly asked. Never force-push to `main`.
+- Standing rule: after each slice, once all local checks pass, push to `develop` and confirm CI passes on that commit. Never push to `main`.
 - Never commit secrets, `.env` files, credentials, or large binaries. Keep a `.env.example` up to date instead.
 - A PR description states: what changed, why, which UC or SRS item it serves, how it was tested, and screenshots for UI changes.
 
@@ -94,7 +97,7 @@ Never mark work as done while tests fail, while code is commented out to make te
 - Answers come only from retrieved chunks. If no chunk clears the similarity threshold, return the fixed fallback message and do not call the LLM.
 - Every citation must map to a real retrieved chunk (document, page, chunk index). Remove any that don't and log the event.
 - Use the same embedding model for ingestion (`input_type=passage`) and queries (`input_type=query`).
-- Show the "not legal advice" disclaimer once per session.
+- Show the "not legal advice" disclaimer before each session (SRS §3.7).
 
 ## 9. Testing
 

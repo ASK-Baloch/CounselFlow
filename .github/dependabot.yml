@@ -19,6 +19,25 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # ESLint 10 is unsupported by eslint-config-next@15; arrives with the Next 16 ADR.
+      - dependency-name: eslint
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@eslint/js'
+        update-types: ['version-update:semver-major']
+      # TypeScript 6.1+ is outside typescript-eslint 8's supported range.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # Tailwind 4 is a breaking upgrade of the locked frontend stack.
+      - dependency-name: tailwindcss
+        update-types: ['version-update:semver-major']
+    groups:
+      # React runtime and its types must stay on matching versions.
+      react:
+        patterns:
+          - react
+          - react-dom
+          - '@types/react'
+          - '@types/react-dom'
 
   # uv (not pip): the AI service is locked by uv.lock and CI runs `uv sync --locked`.
   - package-ecosystem: uv
