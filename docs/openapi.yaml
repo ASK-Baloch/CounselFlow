@@ -1,0 +1,275 @@
+openapi: 3.1.0
+info:
+  title: CounselFlow Gateway API
+  version: 0.1.0
+  description: |
+    Public API of the CounselFlow gateway. Phase 1 so far: health, registration, login,
+    token refresh and logout (UC-01 to UC-03). Decisions are recorded in ADR-007 and
+    docs/deviations.md. All errors use the shape in `ErrorResponse`.
+servers:
+  - url: http://localhost:5000
+    description: Local development
+tags:
+  - name: Health
+  - name: Auth
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Gateway and database status
+      security: []
+      responses:
+        '200':
+          description: Gateway up and database connected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GatewayHealth' }
+        '503':
+          description: Database unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GatewayHealth' }
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Sign up (UC-01)
+      description: |
+        Creates the organization's workspace and its first user (role `admin`) in one
+        transaction. Returns no tokens and sets no cookie (resolution C3); the client then
+        sends the user to the login page.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account and workspace created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisterResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409':
+          description: '`EMAIL_TAKEN`: an account with this email already exists'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in (UC-02)
+      description: |
+        Returns a 15-minute access token and sets the `cf_refresh` cookie. Wrong email, wrong
+        password and a locked account (3 consecutive failures lock it for 15 minutes, C4) all
+        return the same `INVALID_CREDENTIALS` response.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Logged in
+          headers:
+            Set-Cookie:
+              description: '`cf_refresh` refresh token; HttpOnly, SameSite=Lax, Path=/api/v1/auth, Secure in production'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: '`INVALID_CREDENTIALS`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: '`ACCOUNT_BLOCKED`: the account has been deactivated'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate the refresh token and issue a new access token
+      description: |
+        Authenticated by the `cf_refresh` cookie (C10). The presented token is used up and a new
+        one is set. Presenting an already-used token revokes the whole session family (reuse
+        detection). Requests whose `Origin` is not the web app are rejected.
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: New access token; rotated cookie set
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessTokenResponse' }
+        '401':
+          description: '`UNAUTHORIZED` (no cookie) or `TOKEN_INVALID` (unknown, used, revoked or expired)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: '`FORBIDDEN` (foreign Origin) or `ACCOUNT_BLOCKED`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out (UC-03)
+      description: |
+        Revokes the current session family on the server, so the access token stops working
+        immediately (C9), and clears the refresh cookie.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Logged out
+        '401':
+          description: '`UNAUTHORIZED` (no token) or `TOKEN_INVALID` (expired, tampered or revoked)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: '`FORBIDDEN`: foreign Origin'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: HS256 access token, 15 minutes. Claims sub, wid, role, sid; iss counselflow-gateway; aud counselflow-web.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: cf_refresh
+
+  responses:
+    ValidationError:
+      description: '`VALIDATION_ERROR`; `details` lists every failed field and rule'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    RateLimited:
+      description: '`RATE_LIMITED`'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    GatewayHealth:
+      type: object
+      required: [status, service, db]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        service: { type: string, const: gateway }
+        db: { type: string, enum: [up, down] }
+
+    RegisterRequest:
+      type: object
+      required: [fullName, email, password, firmName]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 254 }
+        password:
+          type: string
+          description: '15-64 characters, at most 72 bytes, must not contain the email, not a common password (C11)'
+        firmName: { type: string, minLength: 1, maxLength: 200 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    PublicUser:
+      type: object
+      required: [id, workspaceId, fullName, email, role, status, lastLoginAt, createdAt]
+      properties:
+        id: { type: string }
+        workspaceId: { type: string }
+        fullName: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [admin, standard] }
+        status: { type: string, enum: [active, blocked] }
+        lastLoginAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    PublicWorkspace:
+      type: object
+      required: [id, firmName, subscriptionTier]
+      properties:
+        id: { type: string }
+        firmName: { type: string }
+        subscriptionTier: { type: string }
+
+    RegisterResponse:
+      type: object
+      required: [user, workspace]
+      properties:
+        user: { $ref: '#/components/schemas/PublicUser' }
+        workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+
+    AccessTokenResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, const: Bearer }
+        expiresIn: { type: integer, description: Seconds until the access token expires }
+
+    LoginResponse:
+      allOf:
+        - $ref: '#/components/schemas/AccessTokenResponse'
+        - type: object
+          required: [user, workspace]
+          properties:
+            user: { $ref: '#/components/schemas/PublicUser' }
+            workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - INVALID_CREDENTIALS
+                - ACCOUNT_BLOCKED
+                - EMAIL_TAKEN
+                - UNAUTHORIZED
+                - TOKEN_INVALID
+                - FORBIDDEN
+                - NOT_FOUND
+                - RATE_LIMITED
+                - PAYLOAD_TOO_LARGE
+                - INTERNAL_ERROR
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                required: [field, rule, message]
+                properties:
+                  field: { type: string }
+                  rule: { type: string }
+                  message: { type: string }
