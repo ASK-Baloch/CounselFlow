@@ -6,3 +6,13 @@ export const healthResponseSchema = z.object({
 });
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
+
+export const databaseStatusSchema = z.enum(['up', 'down']);
+
+export const gatewayHealthResponseSchema = z.object({
+  status: z.enum(['ok', 'degraded']),
+  service: z.literal('gateway'),
+  db: databaseStatusSchema,
+});
+
+export type GatewayHealthResponse = z.infer<typeof gatewayHealthResponseSchema>;
