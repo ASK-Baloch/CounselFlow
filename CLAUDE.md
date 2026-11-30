@@ -110,7 +110,7 @@ Never mark work as done while tests fail, while code is commented out to make te
 
 Keep this section accurate as the repo evolves.
 
-Requires Node.js 24 (`.nvmrc`) and [uv](https://docs.astral.sh/uv/) for the AI service (Python 3.11 from `services/ai/.python-version`).
+Requires Node.js 24 (`.nvmrc`), [uv](https://docs.astral.sh/uv/) for the AI service (Python 3.11 from `services/ai/.python-version`), and [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 on the PATH (the pre-commit hook refuses to commit without it; CI runs the same scan).
 
 ```
 npm install                     # root, installs all workspaces; web postinstall copies the PDF.js worker

@@ -22,7 +22,7 @@ A polished frontend-only legal operations and AI contract review workspace built
 
 ## Run locally
 
-Prerequisites: Node.js 24 (see `.nvmrc`) and [uv](https://docs.astral.sh/uv/) for the Python AI service.
+Prerequisites: Node.js 24 (see `.nvmrc`), [uv](https://docs.astral.sh/uv/) for the Python AI service, and [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 on your PATH (the pre-commit hook blocks commits that contain secrets).
 
 ```bash
 npm install
