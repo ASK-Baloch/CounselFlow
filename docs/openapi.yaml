@@ -4,7 +4,8 @@ info:
   version: 0.1.0
   description: |
     Public API of the CounselFlow gateway. Phase 1 so far: health, registration, login,
-    token refresh, logout and password reset (UC-01 to UC-04). Decisions are recorded in ADR-007 and
+    token refresh, logout and password reset (UC-01 to UC-04), the current user and workspace,
+    and role changes (SRS-07). Decisions are recorded in ADR-007 and
     docs/deviations.md. All errors use the shape in `ErrorResponse`.
 servers:
   - url: http://localhost:5000
@@ -12,6 +13,8 @@ servers:
 tags:
   - name: Health
   - name: Auth
+  - name: Workspaces
+  - name: Users
 paths:
   /health:
     get:
@@ -179,6 +182,88 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: The signed-in user and their workspace (UC-02 step 8)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current user and workspace
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeResponse' }
+        '401':
+          description: '`UNAUTHORIZED` (no token) or `TOKEN_INVALID` (expired, tampered or revoked)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/workspaces/current:
+    get:
+      tags: [Workspaces]
+      summary: The caller's workspace summary (UC-02 step 8)
+      description: Always the caller's own workspace; no route accepts another workspace's id.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Workspace summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentWorkspaceResponse' }
+        '401':
+          description: '`UNAUTHORIZED` or `TOKEN_INVALID`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/users/{id}/role:
+    patch:
+      tags: [Users]
+      summary: Change a user's role (SRS-07, admin only)
+      description: |
+        Only users in the caller's own workspace can be changed; any other id (another
+        workspace's user, unknown or malformed) returns the same 404. The workspace must keep at
+        least one active administrator, which also applies to an admin changing their own role.
+        A real change revokes all of that user's sessions, so the new role applies immediately;
+        setting the current role is a no-op.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeRoleRequest' }
+      responses:
+        '200':
+          description: The user with their (possibly unchanged) role
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChangeRoleResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: '`UNAUTHORIZED` or `TOKEN_INVALID`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: '`FORBIDDEN`: the caller is not an admin, or the change would leave no active administrator'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: "`NOT_FOUND`: no such user in the caller's workspace"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
   /api/v1/auth/logout:
     post:
       tags: [Auth]
@@ -273,6 +358,32 @@ components:
         password:
           type: string
           description: '15-64 characters, at most 72 bytes, must not contain the email, not a common password (C11)'
+
+    MeResponse:
+      type: object
+      required: [user, workspace]
+      properties:
+        user: { $ref: '#/components/schemas/PublicUser' }
+        workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+
+    CurrentWorkspaceResponse:
+      type: object
+      required: [workspace, userCount]
+      properties:
+        workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+        userCount: { type: integer, minimum: 0 }
+
+    ChangeRoleRequest:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [admin, standard] }
+
+    ChangeRoleResponse:
+      type: object
+      required: [user]
+      properties:
+        user: { $ref: '#/components/schemas/PublicUser' }
 
     PublicUser:
       type: object
