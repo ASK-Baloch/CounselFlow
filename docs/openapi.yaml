@@ -89,7 +89,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '403':
-          description: '`ACCOUNT_BLOCKED`: the account has been deactivated'
+          description: "`ACCOUNT_BLOCKED` (the account has been deactivated) or `WORKSPACE_INACTIVE` (the organization's workspace has been deactivated). Returned only after a correct password."
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -102,7 +102,9 @@ paths:
       description: |
         Authenticated by the `cf_refresh` cookie (C10). The presented token is used up and a new
         one is set. Presenting an already-used token revokes the whole session family (reuse
-        detection). Requests whose `Origin` is not the web app are rejected.
+        detection). Sessions have a 7-day sliding idle timeout and a 30-day absolute cap from the
+        original login; past either, refresh returns 401. Requests whose `Origin` is not the web
+        app are rejected.
       security:
         - refreshCookie: []
       responses:
@@ -117,7 +119,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '403':
-          description: '`FORBIDDEN` (foreign Origin) or `ACCOUNT_BLOCKED`'
+          description: '`FORBIDDEN` (foreign Origin), `ACCOUNT_BLOCKED` or `WORKSPACE_INACTIVE`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -127,18 +129,16 @@ paths:
       tags: [Auth]
       summary: Log out (UC-03)
       description: |
-        Revokes the current session family on the server, so the access token stops working
-        immediately (C9), and clears the refresh cookie.
+        Authenticated by the `cf_refresh` cookie alone; no access token is needed. Revokes the
+        cookie's session family on the server, so the access token stops working immediately
+        (C9), and clears the cookie. Idempotent: always returns 204 and clears the cookie, even
+        if the cookie is missing, unknown or already revoked.
       security:
-        - bearerAuth: []
+        - refreshCookie: []
+        - {}
       responses:
         '204':
-          description: Logged out
-        '401':
-          description: '`UNAUTHORIZED` (no token) or `TOKEN_INVALID` (expired, tampered or revoked)'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ErrorResponse' }
+          description: Logged out (or already logged out); cookie cleared
         '403':
           description: '`FORBIDDEN`: foreign Origin'
           content:
@@ -255,6 +255,7 @@ components:
                 - VALIDATION_ERROR
                 - INVALID_CREDENTIALS
                 - ACCOUNT_BLOCKED
+                - WORKSPACE_INACTIVE
                 - EMAIL_TAKEN
                 - UNAUTHORIZED
                 - TOKEN_INVALID

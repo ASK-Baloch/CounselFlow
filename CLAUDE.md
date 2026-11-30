@@ -5,7 +5,7 @@ You are working on CounselFlow, a final-year project (FUUAST BSCS 2023–2027) t
 ## 1. Sources of truth (in this order)
 
 1. The accepted SRS v1.2, Proposal, and Chapter 3 Design: UC-01 to UC-12, modules 1–9, and the 9 MongoDB collections.
-2. `docs/roadmap` (the FYP-2 build roadmap) and the ADRs in `docs/adr/`.
+2. The FYP-2 build roadmap (additions decided during development are in `docs/roadmap.md`) and the ADRs in `docs/adr/`.
 3. `docs/openapi.yaml`, the API contract.
 4. Official documentation for each library or service in use.
 
@@ -64,7 +64,7 @@ Never mark work as done while tests fail, while code is commented out to make te
 - Turn on `strict` mode. No `any`, no `@ts-ignore` without a written justification, no non-null assertions to silence the compiler.
 - ESLint and Prettier must pass with zero warnings.
 - Validate every request body, query, and param with Zod at the boundary. Shared schemas live in `packages/shared`.
-- Errors go through one central error handler that returns `{ "error": { "code", "message" } }`. Never leak stack traces to clients.
+- Errors go through one central error handler that returns `{ "error": { "code", "message", "details"? } }`. `details` is optional: an array of `{ "field", "rule", "message" }` naming each failed field or rule (used for validation errors). Codes come from the fixed catalogue in `packages/shared/src/errors.ts` (ADR-007 decision 14). Never leak stack traces to clients.
 - Use async/await with proper error propagation. No unhandled promise rejections.
 
 **Python (AI service)**
