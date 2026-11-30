@@ -12,8 +12,9 @@ export async function connectDatabase(uri: string, dbName: string): Promise<void
   await mongoose.connect(uri, {
     dbName,
     serverSelectionTimeoutMS: SERVER_SELECTION_TIMEOUT_MS,
-    // Indexes are created explicitly per model, not implicitly on every boot in production.
-    autoIndex: process.env.NODE_ENV !== 'production',
+    // Indexes are created explicitly by ensureIndexes() at startup, the same in every
+    // environment, so a failure surfaces at boot instead of silently in the background.
+    autoIndex: false,
   });
 }
 
