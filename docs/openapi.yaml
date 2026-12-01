@@ -1,0 +1,497 @@
+openapi: 3.1.0
+info:
+  title: CounselFlow Gateway API
+  version: 0.1.0
+  description: |
+    Public API of the CounselFlow gateway. Phase 1 so far: health, registration, login,
+    token refresh, logout and password reset (UC-01 to UC-04), the current user and workspace,
+    and role changes (SRS-07). Decisions are recorded in ADR-007 and
+    docs/deviations.md. All errors use the shape in `ErrorResponse`.
+servers:
+  - url: http://localhost:5000
+    description: Local development
+tags:
+  - name: Health
+  - name: Auth
+  - name: Workspaces
+  - name: Users
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Gateway and database status
+      security: []
+      responses:
+        '200':
+          description: Gateway up and database connected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GatewayHealth' }
+        '503':
+          description: Database unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GatewayHealth' }
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Sign up (UC-01)
+      description: |
+        Creates the organization's workspace and its first user (role `admin`) in one
+        transaction. Returns no tokens and sets no cookie (resolution C3); the client then
+        sends the user to the login page.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account and workspace created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisterResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409':
+          description: '`EMAIL_TAKEN`: an account with this email already exists'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in (UC-02)
+      description: |
+        Returns a 15-minute access token and sets the `cf_refresh` cookie. Wrong email, wrong
+        password and a locked account (3 consecutive failures lock it for 15 minutes, C4) all
+        return the same `INVALID_CREDENTIALS` response.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Logged in
+          headers:
+            Set-Cookie:
+              description: '`cf_refresh` refresh token (HttpOnly, SameSite=Lax, Path=/api/v1/auth, Secure in production) and `cf_auth=1` presence cookie (same attributes but Path=/; grants nothing, used only for page-route redirects, ADR-007 decision 23). Both are set and cleared together.'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: '`INVALID_CREDENTIALS`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: "`ACCOUNT_BLOCKED` (the account has been deactivated) or `WORKSPACE_INACTIVE` (the organization's workspace has been deactivated). Returned only after a correct password."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate the refresh token and issue a new access token
+      description: |
+        Authenticated by the `cf_refresh` cookie (C10). The presented token is used up and a new
+        one is set. Presenting an already-used token revokes the whole session family (reuse
+        detection). Sessions have a 7-day sliding idle timeout and a 30-day absolute cap from the
+        original login; past either, refresh returns 401. Requests whose `Origin` is not the web
+        app are rejected.
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: New access token; rotated cookie set
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessTokenResponse' }
+        '401':
+          description: '`UNAUTHORIZED` (no cookie) or `TOKEN_INVALID` (unknown, used, revoked or expired)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: '`FORBIDDEN` (foreign Origin), `ACCOUNT_BLOCKED` or `WORKSPACE_INACTIVE`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request a password reset link (UC-04)
+      description: |
+        Public (C10). Always replies 202 with the same message whether or not the email is
+        registered (UC-04 alternative 1). For an active account in an active workspace, emails a
+        single-use link valid for 30 minutes (SRS-08); the token is in the URL fragment
+        (`/reset-password#token=…`). A new request invalidates earlier unused links. If the email
+        cannot be sent, no token is kept and 503 is returned (alternative 4).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
+      responses:
+        '202':
+          description: Accepted (the same reply for registered and unknown emails)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ForgotPasswordResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503':
+          description: '`SERVICE_UNAVAILABLE`: the email could not be sent; try again later'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Set a new password with a reset token (UC-04)
+      description: |
+        Authenticated by the reset token (C10). Validates the token and the new password (C11);
+        a weak password leaves the link usable. On success, in one transaction: marks the token
+        used, saves the new bcrypt hash, clears any login lockout, revokes every session for the
+        user and retires any other unused links.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+      responses:
+        '204':
+          description: Password changed; the user must log in again
+        '400':
+          description: '`TOKEN_INVALID` ("This reset link is invalid or has expired.") or `VALIDATION_ERROR` (weak password; `details` names each failed rule)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/auth/disclaimer:
+    post:
+      tags: [Auth]
+      summary: Accept the "not legal advice" notice for the current login (SRS §3.7)
+      description: |
+        Records acceptance on every session of the current login, so all tabs of that login
+        see it accepted; a new login must accept again (ADR-007 decision 22). Idempotent.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Accepted
+        '401':
+          description: '`UNAUTHORIZED` or `TOKEN_INVALID`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: The signed-in user and their workspace (UC-02 step 8)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current user and workspace
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeResponse' }
+        '401':
+          description: '`UNAUTHORIZED` (no token) or `TOKEN_INVALID` (expired, tampered or revoked)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/workspaces/current:
+    get:
+      tags: [Workspaces]
+      summary: The caller's workspace summary (UC-02 step 8)
+      description: Always the caller's own workspace; no route accepts another workspace's id.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Workspace summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentWorkspaceResponse' }
+        '401':
+          description: '`UNAUTHORIZED` or `TOKEN_INVALID`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/users/{id}/role:
+    patch:
+      tags: [Users]
+      summary: Change a user's role (SRS-07, admin only)
+      description: |
+        Only users in the caller's own workspace can be changed; any other id (another
+        workspace's user, unknown or malformed) returns the same 404. The workspace must keep at
+        least one active administrator, which also applies to an admin changing their own role.
+        A real change revokes all of that user's sessions, so the new role applies immediately;
+        setting the current role is a no-op.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeRoleRequest' }
+      responses:
+        '200':
+          description: The user with their (possibly unchanged) role
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChangeRoleResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: '`UNAUTHORIZED` or `TOKEN_INVALID`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: '`FORBIDDEN`: the caller is not an admin'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: "`NOT_FOUND`: no such user in the caller's workspace"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: '`LAST_ADMIN_REQUIRED`: the change would leave the workspace without an active administrator'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out (UC-03)
+      description: |
+        Authenticated by the `cf_refresh` cookie alone; no access token is needed. Revokes the
+        cookie's session family on the server, so the access token stops working immediately
+        (C9), and clears the cookie. Idempotent: always returns 204 and clears the cookie, even
+        if the cookie is missing, unknown or already revoked.
+      security:
+        - refreshCookie: []
+        - {}
+      responses:
+        '204':
+          description: Logged out (or already logged out); cookie cleared
+        '403':
+          description: '`FORBIDDEN`: foreign Origin'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: HS256 access token, 15 minutes. Claims sub, wid, role, sid; iss counselflow-gateway; aud counselflow-web.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: cf_refresh
+
+  responses:
+    ValidationError:
+      description: '`VALIDATION_ERROR`; `details` lists every failed field and rule'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    RateLimited:
+      description: '`RATE_LIMITED`'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    GatewayHealth:
+      type: object
+      required: [status, service, db]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        service: { type: string, const: gateway }
+        db: { type: string, enum: [up, down] }
+
+    RegisterRequest:
+      type: object
+      required: [fullName, email, password, firmName]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 254 }
+        password:
+          type: string
+          description: '15-64 characters, at most 72 bytes, must not contain the email, not a common password (C11)'
+        firmName: { type: string, minLength: 1, maxLength: 200 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+
+    ForgotPasswordResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          const: If this email is registered, a reset link will be sent.
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, maxLength: 128, description: The token from the reset link }
+        password:
+          type: string
+          description: '15-64 characters, at most 72 bytes, must not contain the email, not a common password (C11)'
+
+    MeResponse:
+      type: object
+      required: [user, workspace, session]
+      properties:
+        user: { $ref: '#/components/schemas/PublicUser' }
+        workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+        session:
+          type: object
+          required: [disclaimerAccepted]
+          properties:
+            disclaimerAccepted:
+              type: boolean
+              description: Whether the "not legal advice" notice was accepted for the current login (SRS §3.7, ADR-007 decision 22)
+
+    CurrentWorkspaceResponse:
+      type: object
+      required: [workspace, userCount]
+      properties:
+        workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+        userCount: { type: integer, minimum: 0 }
+
+    ChangeRoleRequest:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [admin, standard] }
+
+    ChangeRoleResponse:
+      type: object
+      required: [user]
+      properties:
+        user: { $ref: '#/components/schemas/PublicUser' }
+
+    PublicUser:
+      type: object
+      required: [id, workspaceId, fullName, email, role, status, lastLoginAt, createdAt]
+      properties:
+        id: { type: string }
+        workspaceId: { type: string }
+        fullName: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [admin, standard] }
+        status: { type: string, enum: [active, blocked] }
+        lastLoginAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    PublicWorkspace:
+      type: object
+      required: [id, firmName, subscriptionTier]
+      properties:
+        id: { type: string }
+        firmName: { type: string }
+        subscriptionTier: { type: string }
+
+    RegisterResponse:
+      type: object
+      required: [user, workspace]
+      properties:
+        user: { $ref: '#/components/schemas/PublicUser' }
+        workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+
+    AccessTokenResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, const: Bearer }
+        expiresIn: { type: integer, description: Seconds until the access token expires }
+
+    LoginResponse:
+      allOf:
+        - $ref: '#/components/schemas/AccessTokenResponse'
+        - type: object
+          required: [user, workspace]
+          properties:
+            user: { $ref: '#/components/schemas/PublicUser' }
+            workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - INVALID_CREDENTIALS
+                - ACCOUNT_BLOCKED
+                - WORKSPACE_INACTIVE
+                - EMAIL_TAKEN
+                - LAST_ADMIN_REQUIRED
+                - UNAUTHORIZED
+                - TOKEN_INVALID
+                - FORBIDDEN
+                - NOT_FOUND
+                - RATE_LIMITED
+                - PAYLOAD_TOO_LARGE
+                - SERVICE_UNAVAILABLE
+                - INTERNAL_ERROR
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                required: [field, rule, message]
+                properties:
+                  field: { type: string }
+                  rule: { type: string }
+                  message: { type: string }

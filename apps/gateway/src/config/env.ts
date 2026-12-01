@@ -4,21 +4,88 @@ import { z } from 'zod';
 const SRS_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const SRS_RATE_LIMIT_MAX = 100;
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(5000),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  MONGODB_URI: z
-    .string()
-    .regex(/^mongodb(\+srv)?:\/\/\S+$/, 'must be a mongodb:// or mongodb+srv:// connection string'),
-  MONGODB_DB_NAME: z.string().min(1),
-  WEB_ORIGIN: z.url({ protocol: /^https?$/ }),
-  // Number of reverse proxies in front of the gateway (Render, the Next.js proxy), so that
-  // rate limiting keys on the real client IP instead of the proxy's.
-  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
-  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(SRS_RATE_LIMIT_WINDOW_MS),
-  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(SRS_RATE_LIMIT_MAX),
-});
+// ADR-007 decisions 2, 3 and 12, and resolution C4.
+const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
+const SESSION_ABSOLUTE_TTL_SECONDS = 30 * 24 * 60 * 60;
+const AUTH_RATE_LIMIT_MAX = 10;
+const LOGIN_MAX_FAILED_ATTEMPTS = 3;
+const LOGIN_LOCKOUT_SECONDS = 15 * 60;
+
+// SRS-08 / UC-04: the reset link expires in 30 minutes.
+const PASSWORD_RESET_TTL_SECONDS = 30 * 60;
+// ADR-007 decision 13: in development, emails are written here (gitignored), never logged.
+const DEFAULT_DEV_MAIL_DIR = '.dev-mail';
+
+// SRS §3.4: bcrypt with a minimum cost factor of 12.
+const MIN_BCRYPT_COST = 12;
+// HS256 keys must carry at least 256 bits of entropy (RFC 7518 §3.2).
+const MIN_JWT_SECRET_BYTES = 32;
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(5000),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    MONGODB_URI: z
+      .string()
+      .regex(
+        /^mongodb(\+srv)?:\/\/\S+$/,
+        'must be a mongodb:// or mongodb+srv:// connection string',
+      ),
+    MONGODB_DB_NAME: z.string().min(1),
+    WEB_ORIGIN: z.url({ protocol: /^https?$/ }),
+    // Number of reverse proxies in front of the gateway (Render, the Next.js proxy), so that
+    // rate limiting keys on the real client IP instead of the proxy's.
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+    RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(SRS_RATE_LIMIT_WINDOW_MS),
+    RATE_LIMIT_MAX: z.coerce.number().int().positive().default(SRS_RATE_LIMIT_MAX),
+
+    JWT_ACCESS_SECRET: z
+      .string()
+      .refine((s) => Buffer.byteLength(s, 'utf8') >= MIN_JWT_SECRET_BYTES, {
+        message: `must be at least ${MIN_JWT_SECRET_BYTES} bytes`,
+      }),
+    ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(ACCESS_TOKEN_TTL_SECONDS),
+    REFRESH_TOKEN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(REFRESH_TOKEN_TTL_SECONDS),
+    SESSION_ABSOLUTE_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(SESSION_ABSOLUTE_TTL_SECONDS),
+    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(AUTH_RATE_LIMIT_MAX),
+    LOGIN_MAX_FAILED_ATTEMPTS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(LOGIN_MAX_FAILED_ATTEMPTS),
+    LOGIN_LOCKOUT_SECONDS: z.coerce.number().int().positive().default(LOGIN_LOCKOUT_SECONDS),
+    BCRYPT_COST: z.coerce.number().int().min(MIN_BCRYPT_COST).max(31).default(MIN_BCRYPT_COST),
+
+    PASSWORD_RESET_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(PASSWORD_RESET_TTL_SECONDS),
+    // Only `file` exists until real SMTP is added; it is refused in production below.
+    MAIL_TRANSPORT: z.enum(['file']).default('file'),
+    DEV_MAIL_DIR: z.string().min(1).default(DEFAULT_DEV_MAIL_DIR),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'production' && env.MAIL_TRANSPORT === 'file') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAIL_TRANSPORT'],
+        message: 'the file mailer is for development only; configure a real mail transport',
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

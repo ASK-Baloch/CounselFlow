@@ -37,6 +37,26 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Deviation C13: unscoped auth lookups may only be used inside the auth module. Every other
+    // gateway file must use workspace-scoped data access.
+    files: ['apps/gateway/src/**/*.ts'],
+    ignores: ['apps/gateway/src/auth/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/authLookups', '**/authLookups.js', '**/authLookups.ts'],
+              message:
+                'authLookups is unscoped and reserved for src/auth (deviation C13). Use a workspace-scoped function instead.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   ...nextConfigs,
   {
     files: ['apps/web/**/*.{js,mjs,ts,tsx}'],

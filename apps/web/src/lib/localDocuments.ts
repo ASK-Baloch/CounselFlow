@@ -36,6 +36,21 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
+/**
+ * UC-03: logout clears all cached workspace data, including PDFs kept in this browser. Deleting
+ * the whole database also covers documents from any earlier schema version.
+ */
+export function clearLocalDocuments(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(DB_NAME);
+    request.onsuccess = () => resolve();
+    // Another tab still holds the database open; it is deleted once that tab lets go.
+    request.onblocked = () => resolve();
+    request.onerror = () => reject(request.error ?? new Error('Could not clear local documents.'));
+  });
+}
+
 function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);

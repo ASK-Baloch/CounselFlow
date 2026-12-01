@@ -1,1 +1,9 @@
+# Block secrets before anything else runs (ADR-007 decision 20).
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so this commit cannot be checked for secrets." >&2
+  echo "Install gitleaks 8.30.1 (https://github.com/gitleaks/gitleaks/releases) and put it on your PATH." >&2
+  exit 1
+fi
+gitleaks git --pre-commit --staged --redact --no-banner --verbose
+
 npx lint-staged

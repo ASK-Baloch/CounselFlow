@@ -1,0 +1,9 @@
+# gitleaks configuration: all default rules, plus narrowly scoped exceptions.
+title = "CounselFlow gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated common-password blocklist (public SecLists data, deviation C11). Its entries are well-known leaked passwords, not secrets, and some resemble API keys."
+paths = ['''^apps/gateway/src/auth/commonPasswords\.generated\.ts$''']

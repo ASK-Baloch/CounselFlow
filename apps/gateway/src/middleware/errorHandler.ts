@@ -1,3 +1,4 @@
+import type { ErrorResponse } from '@counselflow/shared';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import type { Logger } from 'pino';
 import { HttpError } from '../lib/httpError.js';
@@ -35,9 +36,14 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
   return (err: unknown, _req, res, _next) => {
     const httpError = toHttpError(err);
     if (httpError) {
-      res.status(httpError.status).json({
-        error: { code: httpError.code, message: httpError.message },
-      });
+      const body: ErrorResponse = {
+        error: {
+          code: httpError.code,
+          message: httpError.message,
+          ...(httpError.details ? { details: httpError.details } : {}),
+        },
+      };
+      res.status(httpError.status).json(body);
       return;
     }
     logger.error({ err }, 'Unhandled error');

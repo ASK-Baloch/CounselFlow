@@ -1,6 +1,7 @@
 # Phase 1 requirements baseline (from accepted SRS v1.2 + Chapter 3)
 
-Extracted 2026-11-30 from the accepted documents in `docs/fyp1/`. Chapter 3's schema
+Extracted 2026-11-30 from the accepted documents, which are kept out of git in
+`E:\documents\CounselFlow\`. Chapter 3's schema
 diagram (Figure 3.12) is an image; its fields are transcribed below. Where this file and
 the original documents disagree, the originals win. Report any mismatch.
 

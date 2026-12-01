@@ -30,6 +30,10 @@ updates:
       # Tailwind 4 is a breaking upgrade of the locked frontend stack.
       - dependency-name: tailwindcss
         update-types: ['version-update:semver-major']
+      # pdfjs-dist 5+ changed the page-render API (PDFCanvasPage.tsx); upgraded deliberately with
+      # the Phase 2 document viewer work, see docs/roadmap.md (closed PR #10).
+      - dependency-name: pdfjs-dist
+        update-types: ['version-update:semver-major']
     groups:
       # React runtime and its types must stay on matching versions.
       react:

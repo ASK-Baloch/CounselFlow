@@ -21,6 +21,8 @@
     "build": "npm run build --workspaces --if-present",
     "lint:ai": "cd services/ai && uv run ruff check . && uv run ruff format --check .",
     "test:ai": "cd services/ai && uv run python -m pytest",
+    "seed:demo": "npm run seed:demo -w @counselflow/gateway",
+    "test:e2e": "npm run build:shared && npm run test:e2e -w @counselflow/web",
     "prepare": "node .husky/install.mjs"
   },
   "lint-staged": {

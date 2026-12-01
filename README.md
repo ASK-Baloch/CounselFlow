@@ -22,7 +22,7 @@ A polished frontend-only legal operations and AI contract review workspace built
 
 ## Run locally
 
-Prerequisites: Node.js 24 (see `.nvmrc`) and [uv](https://docs.astral.sh/uv/) for the Python AI service.
+Prerequisites: Node.js 24 (see `.nvmrc`), [uv](https://docs.astral.sh/uv/) for the Python AI service, and [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 on your PATH (the pre-commit hook blocks commits that contain secrets).
 
 ```bash
 npm install
@@ -40,13 +40,22 @@ npm run lint && npm run typecheck && npm run test && npm run build
 npm run lint:ai && npm run test:ai
 ```
 
-## Demo login
+## Sign in and the demo account
 
-| Email                  | Password           |
-| ---------------------- | ------------------ |
-| `demo@counselflow.app` | `CounselFlow@2026` |
+Authentication is real: the gateway stores accounts in MongoDB (`counselflow_db`) and the web app calls it through its own `/api` proxy. Copy `apps/gateway/.env.example` to `apps/gateway/.env` and `apps/web/.env.example` to `apps/web/.env.local`, then fill in the values.
 
-The login page also has a **Use demo** button that fills these in. Authentication is simulated client-side.
+- **Register** at `/register`: full name, email, organization name and a password of 15–64 characters (the form shows each rule as you type). You then sign in at `/login`.
+- After each sign-in you accept a short "not legal advice" notice before the dashboard.
+- **Forgot password** emails a reset link. In development, emails are written to `apps/gateway/.dev-mail/` instead of being sent; open the newest file and follow the link.
+
+To create a ready-made demo account, set a password (15–64 characters, not containing the email) and run the seed once:
+
+```bash
+# PowerShell: $env:SEED_DEMO_PASSWORD = '...'; npm run seed:demo
+SEED_DEMO_PASSWORD='choose-a-long-passphrase' npm run seed:demo
+```
+
+This creates the admin `demo@counselflow.local` in the workspace "CounselFlow Demo". Running it again changes nothing. The password is never printed or stored in the repo.
 
 ## PDF uploads
 
@@ -56,10 +65,10 @@ The built-in demo contract includes simulated AI answers, citations, risk findin
 
 ## Backend integration
 
-Each app has its own `.env.example`. For the web app, copy `apps/web/.env.example` to `apps/web/.env.local` when connecting services:
+Each app has its own `.env.example`. For the web app, `GATEWAY_URL` (in `apps/web/.env.local`) is the gateway that `/api/*` is proxied to. It is read at build time; without it every API call returns 503, which is what a Vercel preview shows until the gateway is deployed.
 
 ```env
-NEXT_PUBLIC_GATEWAY_URL=http://localhost:5000
+GATEWAY_URL=http://localhost:5000
 NEXT_PUBLIC_USE_MOCK_AI=true
 ```
 
@@ -76,11 +85,11 @@ npm workspaces monorepo:
   - `src/features/risk-audit`, `src/features/executive-summary` — review modules
   - `src/lib/localDocuments.ts` — browser-only PDF persistence
   - `src/lib/mockData.ts` — frontend demo workspace data
-- `apps/gateway` — Express + TypeScript API gateway (currently `/health` only)
+- `apps/gateway` — Express + TypeScript API gateway: health, authentication, workspaces and roles (see `docs/openapi.yaml`)
 - `services/ai` — FastAPI AI service, Python 3.11 via uv (currently `/health` only)
 - `packages/shared` — shared Zod schemas and types
 - `docs/adr` — architecture decision records
 
 ## Important
 
-The web app still uses simulated data and AI answers; the gateway and AI service are skeletons. Legal analysis shown for the built-in demo document is illustrative and should not be treated as legal advice.
+Sign-in, workspaces and roles are real. Documents, AI answers and the other dashboard data are still simulated until later phases. Legal analysis shown for the built-in demo document is illustrative and should not be treated as legal advice.
