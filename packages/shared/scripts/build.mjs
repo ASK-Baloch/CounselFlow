@@ -1,7 +1,7 @@
 // Compiles the shared package with the TypeScript compiler located by Node's module resolution,
-// not through the `tsc` shim in node_modules/.bin. Vercel's restored install cache has been seen
-// without .bin shims ("tsc: command not found", and earlier "husky: command not found") even
-// though the packages themselves were installed; resolving the package directly avoids that.
+// not through a `tsc` shim on PATH, so it works however the install laid out node_modules.
+// On Vercel (Root Directory = apps/web) `npm install` runs inside the web workspace and installs
+// only that workspace's dependency tree, so typescript must be a devDependency of apps/web.
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
