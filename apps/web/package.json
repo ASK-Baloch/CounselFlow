@@ -9,6 +9,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "postinstall": "node scripts/setup-pdf-worker.mjs"
   },
   "dependencies": {
@@ -18,16 +19,18 @@
     "lucide-react": "^1.83.0",
     "next": "15.5.29",
     "pdfjs-dist": "^4.10.38",
-    "react": "19.0.0",
-    "react-dom": "19.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "zod": "4.6.7",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.13",
+    "@types/node": "24.19.4",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "@vitejs/plugin-react": "6.3.0",
@@ -35,6 +38,7 @@
     "jsdom": "31.0.1",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
+    "typescript": "5.9.3",
     "vite": "8.4.0"
   }
 }

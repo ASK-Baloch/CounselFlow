@@ -1,9 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { Bell, ChevronDown, Search, ShieldCheck } from 'lucide-react';
+import { Bell, Search, ShieldCheck } from 'lucide-react';
+import { LogoutButton } from '@/features/auth/components/LogoutButton';
+import { useSession } from '@/features/auth/useSession';
+
+const ROLE_LABELS = { admin: 'Administrator', standard: 'Standard user' } as const;
 
 export function DashboardNavbar() {
+  const { data } = useSession();
+  const initial = data?.user.fullName.trim().charAt(0).toUpperCase() ?? '';
   return (
     <header className="z-30 flex h-16 items-center border-b border-slate-200 bg-white/95 px-4 backdrop-blur md:px-6">
       <Link
@@ -16,7 +22,7 @@ export function DashboardNavbar() {
         <div>
           <div className="text-lg leading-5">CounselFlow</div>
           <div className="text-[10px] font-medium uppercase tracking-[0.16em] text-slate-400">
-            Legal Intelligence
+            {data?.workspace.firmName ?? 'Legal Intelligence'}
           </div>
         </div>
       </Link>
@@ -35,20 +41,27 @@ export function DashboardNavbar() {
           <ShieldCheck size={14} />
           Workspace secure
         </div>
-        <button className="relative grid h-9 w-9 place-items-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50">
+        <button
+          type="button"
+          aria-label="Notifications"
+          className="relative grid h-9 w-9 place-items-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50"
+        >
           <Bell size={17} />
-          <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white" />
         </button>
-        <button className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 hover:bg-slate-50">
-          <div className="grid h-7 w-7 place-items-center rounded-lg bg-[#123a5a] text-xs font-semibold text-white">
-            A
+        {data && (
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5">
+            <div className="grid h-7 w-7 place-items-center rounded-lg bg-[#123a5a] text-xs font-semibold text-white">
+              {initial}
+            </div>
+            <div className="hidden text-left sm:block">
+              <div className="text-xs font-semibold text-slate-800" data-testid="session-user-name">
+                {data.user.fullName}
+              </div>
+              <div className="text-[10px] text-slate-400">{ROLE_LABELS[data.user.role]}</div>
+            </div>
           </div>
-          <div className="hidden text-left sm:block">
-            <div className="text-xs font-semibold text-slate-800">Ahmed</div>
-            <div className="text-[10px] text-slate-400">Legal Analyst</div>
-          </div>
-          <ChevronDown size={14} className="text-slate-400" />
-        </button>
+        )}
+        <LogoutButton />
       </div>
     </header>
   );
