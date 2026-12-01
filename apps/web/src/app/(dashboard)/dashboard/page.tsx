@@ -12,6 +12,7 @@ import {
 import { MetricCard } from '@/components/ui/MetricCard';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusPill } from '@/components/ui/StatusPill';
+import { SessionGreeting } from '@/features/auth/components/SessionGreeting';
 import { activity, matters, reviewActivity } from '@/lib/mockData';
 
 export default function Dashboard() {
@@ -19,7 +20,7 @@ export default function Dashboard() {
     <div className="mx-auto max-w-[1500px] p-5 lg:p-8">
       <PageHeader
         eyebrow="Workspace overview"
-        title="Good evening, Ahmed"
+        title={<SessionGreeting />}
         description="Your contract review pipeline, risk posture and approvals at a glance."
         actions={
           <>
