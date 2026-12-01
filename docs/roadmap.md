@@ -14,6 +14,8 @@ The FYP-2 build roadmap is maintained by the project owner. This file records it
 
 - **Workspace-scope plugin on every tenant collection from day one.** Apply `workspaceScopedPlugin` (`apps/gateway/src/db/workspaceScopedPlugin.ts`) to `documents`, `risk_flags`, `conversations`, `messages` and `audit_logs` in the same commit that creates each model, so any query without `workspaceId` throws (SRS §3.4). Add each collection to the index-registry and cross-workspace tests at the same time. Decided 2026-12-01.
 
+- **Upgrade pdfjs-dist from 4.x to the current major with the viewer rework.** Dependabot PR #10 (4.10.38 → 6.5.438) failed the type check: `PDFCanvasPage.tsx` passes `canvasContext` to `page.render()`, which the newer API replaced. Update the render call and the copied worker (`apps/web/scripts/setup-pdf-worker.mjs`) together, and verify the viewer with a real PDF. Major updates are ignored in `.github/dependabot.yml` until then. Decided 2026-12-02.
+
 ## Phase 6: administration
 
 - **Revoke sessions immediately when access is withdrawn.** Blocking a user (`users.status = blocked`) must revoke all of that user's sessions, and deactivating a workspace (`workspaces.isActive = false`) must revoke the sessions of every user in it, so access ends at once rather than when the current access token expires (up to 15 minutes). Login and refresh already refuse blocked users and inactive workspaces (slice 1c). Decided 2026-12-01.
