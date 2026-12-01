@@ -6,6 +6,13 @@ const required = {
   MONGODB_DB_NAME: 'counselflow_db',
   WEB_ORIGIN: 'http://localhost:3000',
   JWT_ACCESS_SECRET: 'x'.repeat(48),
+  // Fake test-only values; never real credentials.
+  R2_ACCOUNT_ID: 'test-account',
+  R2_ACCESS_KEY_ID: 'test-access-key-id',
+  R2_SECRET_ACCESS_KEY: 'test-secret', // gitleaks:allow
+  R2_BUCKET: 'counselflow-test-documents',
+  AI_SERVICE_URL: 'http://localhost:8000',
+  AI_SERVICE_API_KEY: 'k'.repeat(43),
 };
 
 describe('loadEnv', () => {
@@ -29,6 +36,20 @@ describe('loadEnv', () => {
       MAIL_TRANSPORT: 'file',
       DEV_MAIL_DIR: '.dev-mail',
     });
+  });
+
+  it('rejects an invalid R2 bucket name', () => {
+    expect(() => loadEnv({ ...required, R2_BUCKET: 'Bad_Bucket' })).toThrow(/R2_BUCKET/);
+  });
+
+  it('rejects an AI service key shorter than 32 bytes', () => {
+    expect(() => loadEnv({ ...required, AI_SERVICE_API_KEY: 'short' })).toThrow(
+      /AI_SERVICE_API_KEY/,
+    );
+  });
+
+  it('rejects an AI service URL that is not http(s)', () => {
+    expect(() => loadEnv({ ...required, AI_SERVICE_URL: 'ftp://ai' })).toThrow(/AI_SERVICE_URL/);
   });
 
   it('refuses the development file mailer in production', () => {
