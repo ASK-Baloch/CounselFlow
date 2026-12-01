@@ -4,7 +4,7 @@ You are working on CounselFlow, a final-year project (FUUAST BSCS 2023–2027) t
 
 ## 1. Sources of truth (in this order)
 
-1. The accepted SRS v1.2, Proposal, and Chapter 3 Design: UC-01 to UC-12, modules 1–9, and the 9 MongoDB collections (Phase 2 proposes a 10th, `jobs`; see `docs/plans/phase-2-plan.md`).
+1. The accepted SRS v1.2, Proposal, and Chapter 3 Design: UC-01 to UC-12, modules 1–9, and the 9 MongoDB collections (plus `jobs`, added in Phase 2: deviation C18).
 2. The FYP-2 build roadmap (additions decided during development are in `docs/roadmap.md`) and the ADRs in `docs/adr/`.
 3. `docs/openapi.yaml`, the API contract.
 4. Official documentation for each library or service in use.
@@ -16,13 +16,13 @@ Never use the "Master Dossier" numbering. If the code and these documents disagr
 **Where decisions live.** Decisions must be recorded in the repo, never only in conversation or notes:
 
 - `docs/adr/` — architecture decisions (ADR-007 holds the Phase 1 auth/session decisions 1–23).
-- `docs/deviations.md` — every place the code departs from the SRS or Chapter 3 (C1–C13 so far).
-- `docs/fyp1/phase1-baseline.md` — Phase 1 requirements extract and approved conflict resolutions.
+- `docs/deviations.md` — every place the code departs from the SRS or Chapter 3 (C1–C24 so far).
+- `docs/fyp1/phase1-baseline.md`, `docs/fyp1/phase2-baseline.md` — per-phase requirements extracts and approved conflict resolutions.
 - `docs/plans/` — phase plans; a plan marked DRAFT is not approved yet.
 - `docs/roadmap.md` — items added to the roadmap during development, by phase.
 - `docs/openapi.yaml` — the API contract; `docs/security/accepted-risks.md` — accepted risks.
 
-**Project status (update at each phase change).** Phase 0 and Phase 1 (auth, workspaces, roles; UC-01..UC-04) are complete and merged to `main` (`c974cff`, 2026-12-02). Phase 2 (documents and ingestion; UC-05, UC-06) is planned in `docs/plans/phase-2-plan.md`, **awaiting approval**; do not start it until the owner approves.
+**Project status (update at each phase change).** Phase 0 and Phase 1 (auth, workspaces, roles; UC-01..UC-04) are complete and merged to `main` (`c974cff`, 2026-12-02). Phase 2 (documents and ingestion; UC-05, UC-06) was approved on 2026-12-02 and is in progress: baseline `docs/fyp1/phase2-baseline.md`, plan `docs/plans/phase-2-plan.md`, slices 2a–2j.
 
 ## 2. Locked stack (do not change without an ADR)
 
@@ -32,8 +32,8 @@ Never use the "Master Dossier" numbering. If the code and these documents disagr
 - Data: MongoDB Atlas, Pinecone serverless (1024-dim, cosine, one namespace per workspace)
 - LLM: Groq, with the model ID read from an environment variable, never hard-coded
 - Auth: JWT HS256 access token + rotating refresh token in an httpOnly cookie; bcrypt with cost 12
-- File storage (decided 2026-12-02, ADR to be written in Phase 2a, supersedes ADR-001): Cloudflare R2, private bucket, browser upload via presigned PUT, reads via short-lived presigned GET
-- Job queue (decided 2026-12-02, ADR to be written in Phase 2a, supersedes ADR-002): durable MongoDB-backed queue (`jobs` collection) with leases, backoff retries and dead-letter; worker is a separate process from the API
+- File storage: Cloudflare R2, private bucket, browser upload via presigned PUT, reads via short-lived presigned GET (ADR-008, supersedes ADR-001)
+- Job queue: durable MongoDB-backed queue (`jobs` collection) with leases, backoff retries and dead-letter; the worker is a separate process with its own entrypoint (`npm run worker`) (ADR-009, supersedes ADR-002)
 
 Do not add a new dependency, service, or vendor unless the task needs it. If you add one, state why it is needed, confirm it is actively maintained, and pin its version.
 

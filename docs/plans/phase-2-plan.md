@@ -1,6 +1,6 @@
 # Phase 2 plan: documents and ingestion (UC-05, UC-06; Modules 2 and 3)
 
-- **Status:** DRAFT — awaiting the project owner's approval of P2–P15 and D1–D19. Do not start slice 2a until approved; record the approved version (and any changes) here.
+- **Status:** APPROVED 2026-12-02 with changes to D2, D4, D10, P13/D15, D18 and D19 — the approved decisions are recorded in `docs/fyp1/phase2-baseline.md` (section 5), ADR-008, ADR-009 and `docs/deviations.md` (C14–C24). Where this plan and the baseline differ, the baseline wins.
 - **Prepared:** 2026-12-02, after Phase 1 merged to `main` (`c974cff`, CI and Vercel green).
 - **Sources read:** SRS v1.2 SRS-12..SRS-24, UC-05, UC-06, §3.5, §4.3, §4.4; Chapter 3 Figure 3.13 (documents schema), SSD 04, SD 02 and the index summary (originals in `E:\documents\CounselFlow\`).
 
