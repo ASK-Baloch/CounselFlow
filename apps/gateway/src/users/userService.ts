@@ -47,8 +47,8 @@ export class UserService {
           const otherAdmins = await countActiveAdmins(scope, dbSession, target._id);
           if (otherAdmins === 0) {
             throw new HttpError(
-              403,
-              'FORBIDDEN',
+              409,
+              'LAST_ADMIN_REQUIRED',
               'A workspace must keep at least one administrator. Make another user an administrator first.',
             );
           }

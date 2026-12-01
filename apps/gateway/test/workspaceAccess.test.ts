@@ -188,7 +188,8 @@ describe('PATCH /api/v1/users/:id/role (SRS-07)', { timeout: TEST_TIMEOUT_MS }, 
 
   it('refuses to demote the last admin, including an admin demoting themselves', async () => {
     const res = await changeRole(admin, admin.id, 'standard');
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('LAST_ADMIN_REQUIRED');
     expect(res.body.error.message).toMatch(/at least one administrator/);
     expect(await roleOf(admin.id)).toBe('admin');
     // Nothing was revoked by the refused change.
@@ -211,7 +212,8 @@ describe('PATCH /api/v1/users/:id/role (SRS-07)', { timeout: TEST_TIMEOUT_MS }, 
       { $set: { status: 'blocked' } },
     );
     const res = await changeRole(admin, admin.id, 'standard');
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('LAST_ADMIN_REQUIRED');
     expect(await roleOf(admin.id)).toBe('admin');
   });
 

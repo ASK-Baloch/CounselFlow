@@ -254,12 +254,17 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '403':
-          description: '`FORBIDDEN`: the caller is not an admin, or the change would leave no active administrator'
+          description: '`FORBIDDEN`: the caller is not an admin'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '404':
           description: "`NOT_FOUND`: no such user in the caller's workspace"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: '`LAST_ADMIN_REQUIRED`: the change would leave the workspace without an active administrator'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -446,6 +451,7 @@ components:
                 - ACCOUNT_BLOCKED
                 - WORKSPACE_INACTIVE
                 - EMAIL_TAKEN
+                - LAST_ADMIN_REQUIRED
                 - UNAUTHORIZED
                 - TOKEN_INVALID
                 - FORBIDDEN

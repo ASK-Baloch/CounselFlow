@@ -7,6 +7,8 @@ export const ERROR_CODES = [
   'ACCOUNT_BLOCKED',
   'WORKSPACE_INACTIVE',
   'EMAIL_TAKEN',
+  // 409: the change would leave the workspace without an active administrator (SRS-07).
+  'LAST_ADMIN_REQUIRED',
   'UNAUTHORIZED',
   'TOKEN_INVALID',
   'FORBIDDEN',
