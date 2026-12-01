@@ -10,13 +10,17 @@ export interface AuthContext {
   role: UserRole;
   sessionId: string;
   familyId: string;
+  disclaimerAccepted: boolean;
 }
 
 const BEARER_PREFIX = 'Bearer ';
 
 /**
- * SRS §3.4 and resolution C9: requires a valid HS256 access token AND a live session. Checking
- * the session (`sid`) on every request is what makes logout take effect immediately.
+ * SRS §3.4 and resolution C9: requires a valid HS256 access token AND a login that has not been
+ * ended. The token's `sid` names the session that issued it; the check is on that session's
+ * familyRevokedAt (set on the whole login by logout, reuse detection, role change or reset), so
+ * logout still takes effect immediately, while a refresh in another tab (which only uses up that
+ * tab's refresh token) does not invalidate this token.
  */
 export function requireAuth(tokens: AccessTokens, now: () => Date): RequestHandler {
   return async (req, res, next) => {
@@ -29,8 +33,8 @@ export function requireAuth(tokens: AccessTokens, now: () => Date): RequestHandl
     const session = await findSessionByIdForAuth(claims.sid);
     const live =
       session !== null &&
-      session.revokedAt === null &&
-      session.expiresAt > now() &&
+      session.familyRevokedAt === null &&
+      session.absoluteExpiresAt > now() &&
       session.userId.toString() === claims.sub;
     if (!live) throw tokenInvalid();
 
@@ -40,6 +44,7 @@ export function requireAuth(tokens: AccessTokens, now: () => Date): RequestHandl
       role: claims.role,
       sessionId: claims.sid,
       familyId: session.familyId,
+      disclaimerAccepted: session.disclaimerAcceptedAt !== null,
     };
     res.locals.auth = auth;
     next();

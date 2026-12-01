@@ -116,7 +116,13 @@ export function authRouter(options: AuthRouterOptions): Router {
 
   // UC-02 step 8: the signed-in user and their workspace, loaded through the workspace scope.
   router.get('/me', requireAuth, workspaceScope, async (_req, res) => {
-    res.json(await service.me(getWorkspaceScope(res), getAuthContext(res).userId));
+    res.json(await service.me(getWorkspaceScope(res), getAuthContext(res)));
+  });
+
+  // SRS §3.7 / decision 22: accepting the "not legal advice" notice once per login.
+  router.post('/disclaimer', requireAuth, async (_req, res) => {
+    await service.acceptDisclaimer(getAuthContext(res).familyId);
+    res.status(204).end();
   });
 
   // UC-03: authenticated by the refresh cookie alone (no access token needed) and idempotent:

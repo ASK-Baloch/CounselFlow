@@ -525,3 +525,165 @@ describe('requireAuth (SRS §3.4, C9)', { timeout: AUTH_TEST_TIMEOUT_MS }, () =>
     expect((await probe(forged)).status).toBe(401);
   });
 });
+
+function cookieNamed(res: request.Response, name: string): string | undefined {
+  const raw = res.headers['set-cookie'] as unknown as string[] | undefined;
+  return raw?.find((c) => c.startsWith(`${name}=`));
+}
+
+function authedGet(path: string, token: string) {
+  return request(app).get(path).set('Authorization', `Bearer ${token}`);
+}
+
+describe('presence cookie cf_auth (ADR-007 decision 23)', { timeout: AUTH_TEST_TIMEOUT_MS }, () => {
+  beforeEach(async () => {
+    await register();
+  });
+
+  it('is set by login next to the refresh cookie: Path=/, HttpOnly, same expiry', async () => {
+    const res = await login();
+    const presence = cookieNamed(res, 'cf_auth');
+    const refreshCookie = refreshCookieFrom(res);
+    expect(presence).toMatch(/^cf_auth=1;/);
+    expect(presence).toMatch(/Path=\/(;|$)/);
+    expect(presence).toMatch(/HttpOnly/i);
+    expect(presence).toMatch(/SameSite=Lax/i);
+    const expiry = (c: string | undefined) => /Expires=([^;]+)/.exec(c ?? '')?.[1];
+    expect(expiry(presence)).toBe(expiry(refreshCookie));
+  });
+
+  it('is re-set on refresh and cleared on logout', async () => {
+    const cookie = refreshCookieFrom(await login());
+    const refreshed = await refresh(cookie);
+    expect(cookieNamed(refreshed, 'cf_auth')).toMatch(/^cf_auth=1;/);
+
+    const out = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Origin', TEST_WEB_ORIGIN)
+      .set('Cookie', cookiePair(refreshCookieFrom(refreshed)));
+    expect(cookieNamed(out, 'cf_auth')).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect(cookieNamed(out, 'cf_refresh')).toMatch(/Expires=Thu, 01 Jan 1970/);
+  });
+
+  it('is cleared when a refresh fails', async () => {
+    const res = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', TEST_WEB_ORIGIN)
+      .set('Cookie', 'cf_refresh=not-a-real-token');
+    expect(res.status).toBe(401);
+    expect(cookieNamed(res, 'cf_auth')).toMatch(/Expires=Thu, 01 Jan 1970/);
+  });
+});
+
+describe(
+  'several tabs in one login (ADR-007 decision 3, C9)',
+  { timeout: AUTH_TEST_TIMEOUT_MS },
+  () => {
+    let tabA: string;
+    let cookie: string;
+
+    beforeEach(async () => {
+      await register();
+      const res = await login();
+      tabA = res.body.accessToken as string;
+      cookie = refreshCookieFrom(res);
+    });
+
+    it("a refresh in tab B does not invalidate tab A's access token", async () => {
+      const tabB = (await refresh(cookie)).body.accessToken as string;
+      expect((await authedGet('/api/v1/auth/me', tabA)).status).toBe(200);
+      expect((await authedGet('/api/v1/auth/me', tabB)).status).toBe(200);
+    });
+
+    it('logout still ends every tab of the login immediately', async () => {
+      const rotated = await refresh(cookie);
+      const tabB = rotated.body.accessToken as string;
+      await request(app)
+        .post('/api/v1/auth/logout')
+        .set('Origin', TEST_WEB_ORIGIN)
+        .set('Cookie', cookiePair(refreshCookieFrom(rotated)));
+      expect((await authedGet('/api/v1/auth/me', tabA)).status).toBe(401);
+      expect((await authedGet('/api/v1/auth/me', tabB)).status).toBe(401);
+    });
+
+    it('reuse detection ends every tab of the login', async () => {
+      await refresh(cookie);
+      expect((await refresh(cookie)).status).toBe(401); // replay of a used token
+      expect((await authedGet('/api/v1/auth/me', tabA)).status).toBe(401);
+    });
+
+    it('a different login on another device is unaffected by this logout', async () => {
+      const other = await login();
+      await request(app)
+        .post('/api/v1/auth/logout')
+        .set('Origin', TEST_WEB_ORIGIN)
+        .set('Cookie', cookiePair(cookie));
+      expect((await authedGet('/api/v1/auth/me', tabA)).status).toBe(401);
+      expect((await authedGet('/api/v1/auth/me', other.body.accessToken as string)).status).toBe(
+        200,
+      );
+    });
+  },
+);
+
+describe(
+  'disclaimer acceptance (SRS §3.7, ADR-007 decision 22)',
+  { timeout: AUTH_TEST_TIMEOUT_MS },
+  () => {
+    let token: string;
+    let cookie: string;
+
+    beforeEach(async () => {
+      await register();
+      const res = await login();
+      token = res.body.accessToken as string;
+      cookie = refreshCookieFrom(res);
+    });
+
+    function accept(accessToken = token) {
+      return request(app)
+        .post('/api/v1/auth/disclaimer')
+        .set('Authorization', `Bearer ${accessToken}`);
+    }
+
+    async function accepted(accessToken: string): Promise<boolean> {
+      const res = await authedGet('/api/v1/auth/me', accessToken);
+      return res.body.session.disclaimerAccepted as boolean;
+    }
+
+    it('starts unaccepted for a new login and is accepted after POST /disclaimer', async () => {
+      expect(await accepted(token)).toBe(false);
+      expect((await accept()).status).toBe(204);
+      expect(await accepted(token)).toBe(true);
+    });
+
+    it('covers other tabs of the same login, including tokens from later refreshes', async () => {
+      const rotated = await refresh(cookie);
+      const tabB = rotated.body.accessToken as string;
+      await accept(token); // accepted in tab A
+      expect(await accepted(tabB)).toBe(true); // tab B sees it
+
+      // A refresh after acceptance carries it to the new session and token.
+      const later = await refresh(refreshCookieFrom(rotated));
+      expect(later.status).toBe(200);
+      expect(await accepted(later.body.accessToken as string)).toBe(true);
+    });
+
+    it('is shown again after a new login', async () => {
+      await accept();
+      const second = await login();
+      expect(await accepted(second.body.accessToken as string)).toBe(false);
+    });
+
+    it('requires an access token', async () => {
+      const res = await request(app).post('/api/v1/auth/disclaimer');
+      expect(res.status).toBe(401);
+    });
+
+    it('is idempotent', async () => {
+      await accept();
+      expect((await accept()).status).toBe(204);
+      expect(await accepted(token)).toBe(true);
+    });
+  },
+);

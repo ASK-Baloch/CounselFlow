@@ -8,7 +8,8 @@ import mongoose from 'mongoose';
 import type { Logger } from 'pino';
 import { HttpError } from '../lib/httpError.js';
 import type { Mailer } from '../mail/mailer.js';
-import { PasswordResetTokenModel, SessionModel, UserModel } from '../models/index.js';
+import { PasswordResetTokenModel, UserModel } from '../models/index.js';
+import { revokeUserSessions } from './sessions.js';
 import { findWorkspaceById } from '../workspaces/workspaceRepository.js';
 import {
   AUTH_LOOKUP_OPTIONS,
@@ -130,11 +131,8 @@ export class PasswordResetService {
           .setOptions(AUTH_LOOKUP_OPTIONS)
           .session(dbSession)
           .exec();
-        await SessionModel.updateMany(
-          { userId: user._id, revokedAt: null },
-          { $set: { revokedAt: now } },
-          { session: dbSession },
-        ).exec();
+        // Ends every login, so anyone holding the old password is signed out at once.
+        await revokeUserSessions(user._id, now, dbSession);
         await PasswordResetTokenModel.updateMany(
           { userId: user._id, isUsed: false },
           { $set: { isUsed: true } },

@@ -26,7 +26,14 @@ import {
   verifyPassword,
 } from './passwords.js';
 import { toPublicUser, toPublicWorkspace } from './serializers.js';
-import { consumeSession, issueSession, revokeFamily, type ClientInfo } from './sessions.js';
+import type { AuthContext } from './requireAuth.js';
+import {
+  acceptDisclaimer,
+  consumeSession,
+  issueSession,
+  revokeFamily,
+  type ClientInfo,
+} from './sessions.js';
 import { hashToken, tokenInvalid, type AccessTokens } from './tokens.js';
 
 const DUPLICATE_KEY_ERROR = 11000;
@@ -170,6 +177,8 @@ export class AuthService {
     const { body: tokenBody, session } = await this.openSession(user, client, {
       familyId: randomUUID(),
       absoluteExpiresAt: new Date(now.getTime() + this.config.sessionAbsoluteTtlSeconds * 1000),
+      // A new login starts without the disclaimer accepted (SRS §3.7, decision 22).
+      disclaimerAcceptedAt: null,
     });
     return {
       body: { ...tokenBody, user: toPublicUser(user), workspace: toPublicWorkspace(workspace) },
@@ -225,18 +234,28 @@ export class AuthService {
     return this.openSession(user, client, {
       familyId: current.familyId,
       absoluteExpiresAt: current.absoluteExpiresAt,
+      disclaimerAcceptedAt: current.disclaimerAcceptedAt ?? null,
     });
   }
 
   /** UC-02 step 8: the caller and their workspace, read through the workspace scope. */
-  async me(scope: WorkspaceScope, userId: string): Promise<MeResponse> {
+  async me(scope: WorkspaceScope, auth: AuthContext): Promise<MeResponse> {
     const [user, workspace] = await Promise.all([
-      findUserInWorkspace(scope, new Types.ObjectId(userId)),
+      findUserInWorkspace(scope, new Types.ObjectId(auth.userId)),
       getScopedWorkspace(scope),
     ]);
     // The token is valid but its user or workspace is gone: treat the session as invalid.
     if (!user || !workspace) throw tokenInvalid();
-    return { user: toPublicUser(user), workspace: toPublicWorkspace(workspace) };
+    return {
+      user: toPublicUser(user),
+      workspace: toPublicWorkspace(workspace),
+      session: { disclaimerAccepted: auth.disclaimerAccepted },
+    };
+  }
+
+  /** SRS §3.7 / decision 22: the user accepted the "not legal advice" notice for this login. */
+  async acceptDisclaimer(familyId: string): Promise<void> {
+    await acceptDisclaimer(familyId, this.now());
   }
 
   /**
@@ -253,7 +272,7 @@ export class AuthService {
   private async openSession(
     user: UserDocument,
     client: ClientInfo,
-    family: { familyId: string; absoluteExpiresAt: Date },
+    family: { familyId: string; absoluteExpiresAt: Date; disclaimerAcceptedAt: Date | null },
   ): Promise<{
     body: Pick<LoginResponse, 'accessToken' | 'tokenType' | 'expiresIn'>;
     session: SessionTokens;
@@ -266,6 +285,7 @@ export class AuthService {
       familyId: family.familyId,
       expiresAt: refreshExpiresAt,
       absoluteExpiresAt: family.absoluteExpiresAt,
+      disclaimerAcceptedAt: family.disclaimerAcceptedAt,
       client,
     });
     const accessToken = await this.tokens.sign({

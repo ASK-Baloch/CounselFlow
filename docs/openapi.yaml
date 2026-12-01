@@ -80,7 +80,7 @@ paths:
           description: Logged in
           headers:
             Set-Cookie:
-              description: '`cf_refresh` refresh token; HttpOnly, SameSite=Lax, Path=/api/v1/auth, Secure in production'
+              description: '`cf_refresh` refresh token (HttpOnly, SameSite=Lax, Path=/api/v1/auth, Secure in production) and `cf_auth=1` presence cookie (same attributes but Path=/; grants nothing, used only for page-route redirects, ADR-007 decision 23). Both are set and cleared together.'
               schema: { type: string }
           content:
             application/json:
@@ -181,6 +181,24 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/auth/disclaimer:
+    post:
+      tags: [Auth]
+      summary: Accept the "not legal advice" notice for the current login (SRS §3.7)
+      description: |
+        Records acceptance on every session of the current login, so all tabs of that login
+        see it accepted; a new login must accept again (ADR-007 decision 22). Idempotent.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Accepted
+        '401':
+          description: '`UNAUTHORIZED` or `TOKEN_INVALID`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   /api/v1/auth/me:
     get:
@@ -366,10 +384,17 @@ components:
 
     MeResponse:
       type: object
-      required: [user, workspace]
+      required: [user, workspace, session]
       properties:
         user: { $ref: '#/components/schemas/PublicUser' }
         workspace: { $ref: '#/components/schemas/PublicWorkspace' }
+        session:
+          type: object
+          required: [disclaimerAccepted]
+          properties:
+            disclaimerAccepted:
+              type: boolean
+              description: Whether the "not legal advice" notice was accepted for the current login (SRS §3.7, ADR-007 decision 22)
 
     CurrentWorkspaceResponse:
       type: object

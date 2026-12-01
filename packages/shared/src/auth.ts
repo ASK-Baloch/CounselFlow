@@ -102,6 +102,8 @@ export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;
 export const meResponseSchema = z.object({
   user: publicUserSchema,
   workspace: publicWorkspaceSchema,
+  // SRS §3.7 / ADR-007 decision 22: the dashboard is gated on this for the current login.
+  session: z.object({ disclaimerAccepted: z.boolean() }),
 });
 
 export type MeResponse = z.infer<typeof meResponseSchema>;
