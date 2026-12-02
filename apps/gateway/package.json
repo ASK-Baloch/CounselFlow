@@ -9,9 +9,12 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "seed:demo": "tsx --env-file-if-exists=.env scripts/seedDemo.ts"
+    "seed:demo": "tsx --env-file-if-exists=.env scripts/seedDemo.ts",
+    "r2:cors": "tsx --env-file-if-exists=.env scripts/r2Cors.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1183.0",
+    "@aws-sdk/s3-request-presigner": "3.1183.0",
     "@counselflow/shared": "0.1.0",
     "bcrypt": "6.0.0",
     "cookie": "2.0.2",
