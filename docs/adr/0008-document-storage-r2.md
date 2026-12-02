@@ -20,10 +20,10 @@ Facts from Cloudflare's R2 documentation (checked 2026-12-02):
 - Store PDFs in a private R2 bucket (`counselflow-dev-documents` for development), accessed through the S3 API with the AWS SDK for JavaScript v3 from the gateway only.
 - Object key: `workspaces/{workspaceId}/documents/{documentId}.pdf`. The original filename is kept only in MongoDB, so no user input ever forms part of a key.
 - **Upload (UC-05):** the gateway creates the `documents` record in state `uploading` and returns a presigned PUT valid for 10 minutes, one per document, with Content-Type `application/pdf` signed. The browser uploads directly to R2 and reports progress. On `complete`, the gateway checks the stored object itself — size ≤ 50 MB (HeadObject) and the first five bytes equal `%PDF-` (ranged GetObject) — and only then marks the document `uploaded` and enqueues ingestion. Invalid objects and their records are deleted with the UC-05 messages.
-- Because R2 does not document signed Content-Length, the size limit is enforced server-side after upload (the authoritative check); slice 2b tests empirically whether a signed Content-Length is honoured and, if so, adds it as an extra guard.
+- Because R2 does not document signed Content-Length, the size limit is enforced server-side after upload (the authoritative check). The presigned PUT also signs the declared Content-Length as an extra guard: measured on 2026-12-02 against `counselflow-dev-documents`, a body one byte larger than the signed length and a wrong Content-Type were each rejected with 403 SignatureDoesNotMatch and stored nothing, while the exact length succeeded. Because this behaviour is undocumented it may change, so the server-side check stays.
 - **Read:** the viewer and the AI service get presigned GET URLs valid for 5 minutes; the AI service never holds R2 credentials.
 - Unconfirmed uploads (still `uploading`) older than 1 hour are swept: object and record deleted. At most 5 uploads may be pending per user.
-- Bucket CORS: AllowedOrigins `http://localhost:3000` for development (the production origin is added in Phase 7), methods PUT and GET, header Content-Type, exposed ETag; applied by the idempotent `npm run r2:cors` script.
+- Bucket CORS: AllowedOrigins `http://localhost:3000` for development (the production origin is added in Phase 7), methods PUT and GET, header Content-Type, exposed ETag. Setting CORS needs an R2 token with Admin Read & Write; the gateway's token is scoped to Object Read & Write on this bucket only (least privilege) and is refused (measured 2026-12-02). The policy is therefore set in the Cloudflare dashboard, or with `npm run r2:cors` run once with temporary admin credentials that are not kept in `.env`.
 
 ## Alternatives considered
 
@@ -33,7 +33,7 @@ Facts from Cloudflare's R2 documentation (checked 2026-12-02):
 
 ## Consequences
 
-- An oversized object can briefly exist in R2 until `complete` rejects it or the sweep removes it; the 10-minute single-use URL bounds the exposure.
+- With the signed Content-Length, an object larger than the size the client declared cannot be stored at all; a client that declares a false size up front is still caught by the check at `complete` or by the sweep, and the 10-minute single-use URL bounds the exposure.
 - The gateway needs R2 credentials (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`); the AI service does not.
 - Presigned URLs only work on the S3 API domain, not on custom domains.
 - Moving storage provider later means changing only the gateway's storage implementation behind its interface.

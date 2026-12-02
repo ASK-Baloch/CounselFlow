@@ -5,6 +5,10 @@
  * apps/gateway/.env. The only allowed origin is WEB_ORIGIN (http://localhost:3000 in development;
  * the production origin is added in Phase 7). Prints the applied rules, never the credentials.
  * Safe to run repeatedly: it replaces the policy with the same rules.
+ *
+ * Needs an R2 token with Admin Read & Write. The gateway's own Object Read & Write token gets
+ * "Access Denied" (ADR-008), so run this with temporary admin credentials, or set the same
+ * policy in the Cloudflare dashboard instead.
  */
 import { createR2Client } from '../src/storage/r2Storage.js';
 import { applyDocumentBucketCors } from '../src/storage/r2Cors.js';
