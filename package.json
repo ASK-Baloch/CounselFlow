@@ -11,7 +11,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "npm run build -w @counselflow/shared && concurrently -k -n web,gateway,ai -c cyan,magenta,yellow \"npm run dev -w @counselflow/web\" \"npm run dev -w @counselflow/gateway\" \"npm run dev:ai\"",
+    "dev": "npm run build -w @counselflow/shared && concurrently -k -n web,gateway,worker,ai -c cyan,magenta,blue,yellow \"npm run dev -w @counselflow/web\" \"npm run dev -w @counselflow/gateway\" \"npm run dev:worker -w @counselflow/gateway\" \"npm run dev:ai\"",
     "dev:ai": "cd services/ai && uv run python -m uvicorn app.main:app --reload --port 8000",
     "build:shared": "npm run build -w @counselflow/shared",
     "lint": "eslint . --max-warnings=0 && prettier --check .",
@@ -22,6 +22,7 @@
     "lint:ai": "cd services/ai && uv run ruff check . && uv run ruff format --check .",
     "test:ai": "cd services/ai && uv run python -m pytest",
     "seed:demo": "npm run seed:demo -w @counselflow/gateway",
+    "worker": "npm run build -w @counselflow/shared && npm run build -w @counselflow/gateway && npm run worker -w @counselflow/gateway",
     "r2:cors": "npm run r2:cors -w @counselflow/gateway",
     "test:e2e": "npm run build:shared && npm run test:e2e -w @counselflow/web",
     "prepare": "node .husky/install.mjs"

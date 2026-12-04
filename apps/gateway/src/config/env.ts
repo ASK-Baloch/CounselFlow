@@ -31,6 +31,13 @@ const UPLOAD_URL_TTL_SECONDS = 10 * 60;
 const UPLOAD_EXPIRY_SECONDS = 60 * 60;
 const MAX_PENDING_UPLOADS = 5;
 const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
+// ADR-009: 5-minute lease renewed every minute, poll every 2 s when idle, 30 s × 2ⁿ backoff
+// capped at 10 minutes.
+const JOB_LEASE_SECONDS = 5 * 60;
+const JOB_HEARTBEAT_SECONDS = 60;
+const JOB_POLL_INTERVAL_MS = 2000;
+const JOB_BACKOFF_BASE_SECONDS = 30;
+const JOB_BACKOFF_MAX_SECONDS = 10 * 60;
 
 const atLeastBytes = (min: number) => (s: string) => Buffer.byteLength(s, 'utf8') >= min;
 
@@ -101,6 +108,12 @@ const envSchema = z
     MAX_PENDING_UPLOADS: z.coerce.number().int().positive().default(MAX_PENDING_UPLOADS),
     // C16: viewer / AI-service download URLs live for 5 minutes.
     DOWNLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(DOWNLOAD_URL_TTL_SECONDS),
+    // ADR-009 job queue and worker.
+    JOB_LEASE_SECONDS: z.coerce.number().int().positive().default(JOB_LEASE_SECONDS),
+    JOB_HEARTBEAT_SECONDS: z.coerce.number().int().positive().default(JOB_HEARTBEAT_SECONDS),
+    JOB_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(JOB_POLL_INTERVAL_MS),
+    JOB_BACKOFF_BASE_SECONDS: z.coerce.number().int().positive().default(JOB_BACKOFF_BASE_SECONDS),
+    JOB_BACKOFF_MAX_SECONDS: z.coerce.number().int().positive().default(JOB_BACKOFF_MAX_SECONDS),
 
     // ADR-009 / Phase 2 D11: the worker calls the AI service with this shared key.
     AI_SERVICE_URL: z.url({ protocol: /^https?$/ }),

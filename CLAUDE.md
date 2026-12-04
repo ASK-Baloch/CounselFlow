@@ -128,7 +128,7 @@ Requires Node.js 24 (`.nvmrc`), [uv](https://docs.astral.sh/uv/) for the AI serv
 
 ```
 npm install                     # root, installs all workspaces; web postinstall copies the PDF.js worker
-npm run dev                     # web :3000, gateway :5000, ai :8000
+npm run dev                     # web :3000, gateway :5000, job worker, ai :8000
 npm run lint                    # ESLint (zero warnings) + Prettier check, all TS workspaces
 npm run typecheck               # builds packages/shared first, then tsc --noEmit in each workspace
 npm run test                    # Vitest in shared, gateway, web
@@ -137,6 +137,8 @@ npm run lint:ai                 # ruff check + ruff format --check
 npm run test:ai                 # pytest
 npm run test:e2e                # Playwright: real web + gateway on an in-memory MongoDB
 npm run seed:demo               # demo workspace + admin; needs SEED_DEMO_PASSWORD (15+ chars) in apps/gateway/.env
+npm run worker                  # build, then run the job worker alone (ADR-009); dev uses dev:worker
+npm run r2:cors                 # set the R2 bucket CORS policy; needs an admin-scoped R2 token (ADR-008)
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same checks on every push and PR to `develop` and `main`: Node (lint, typecheck, test, build), E2E (Playwright), AI service (ruff, pytest) and Secret scan (gitleaks).
