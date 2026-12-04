@@ -138,7 +138,7 @@ export class DocumentService {
     }
     if (stored.sizeBytes > MAX_DOCUMENT_BYTES) {
       await this.discard(document, 'too large');
-      throw new HttpError(413, 'PAYLOAD_TOO_LARGE', FILE_TOO_LARGE_MESSAGE);
+      throw new HttpError(413, 'FILE_TOO_LARGE', FILE_TOO_LARGE_MESSAGE);
     }
     const prefix = await this.storage.readPrefix(document.storagePath, PDF_MAGIC_BYTES.length);
     if (Buffer.from(prefix).toString('latin1') !== PDF_MAGIC_BYTES) {
@@ -153,7 +153,7 @@ export class DocumentService {
         accepted = await DocumentModel.findOneAndUpdate(
           { ...filter, status: 'uploading' },
           { $set: { status: 'uploaded', sizeBytes: stored.sizeBytes } },
-          { new: true, session: dbSession },
+          { returnDocument: 'after', session: dbSession },
         );
         // A concurrent complete already accepted it: nothing more to do.
         if (!accepted) return;

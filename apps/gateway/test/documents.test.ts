@@ -119,9 +119,13 @@ describe('POST /api/v1/documents/uploads (UC-05)', () => {
       expect(wrongType.body.error.details[0].message).toBe(INVALID_FILE_TYPE_MESSAGE);
       const wrongName = await createUpload(caller, { filename: 'notes.txt' });
       expect(wrongName.body.error.details[0].message).toBe(INVALID_FILE_TYPE_MESSAGE);
+      // Same code and status as a stored file found too large at completion (UC-05).
       const tooBig = await createUpload(caller, { sizeBytes: MAX_DOCUMENT_BYTES + 1 });
-      expect(tooBig.status).toBe(400);
-      expect(tooBig.body.error.details[0].message).toBe(FILE_TOO_LARGE_MESSAGE);
+      expect(tooBig.status).toBe(413);
+      expect(tooBig.body.error).toMatchObject({
+        code: 'FILE_TOO_LARGE',
+        message: FILE_TOO_LARGE_MESSAGE,
+      });
       const pathName = await createUpload(caller, { filename: '../../etc/passwd.pdf' });
       expect(pathName.status).toBe(400);
       expect(await DocumentModel.countDocuments({ workspaceId: caller.workspaceId })).toBe(0);
@@ -184,7 +188,7 @@ describe('POST /api/v1/documents/:id/complete (UC-05, C23)', () => {
       const res = await complete(caller, document.id);
       expect(res.status).toBe(413);
       expect(res.body.error).toMatchObject({
-        code: 'PAYLOAD_TOO_LARGE',
+        code: 'FILE_TOO_LARGE',
         message: FILE_TOO_LARGE_MESSAGE,
       });
       expect(storage.has(key)).toBe(false);

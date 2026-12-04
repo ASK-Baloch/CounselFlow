@@ -308,6 +308,80 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
+  /api/v1/documents/uploads:
+    post:
+      tags: [Documents]
+      summary: Start a PDF upload (UC-05 steps 2–4)
+      description: |
+        Creates the document in `uploading` and returns a presigned PUT valid for 10 minutes that
+        signs Content-Type and the declared size (ADR-008); a body of another size or type is
+        rejected by storage with 403 SignatureDoesNotMatch. Unconfirmed uploads are deleted after
+        1 hour (C15). At most 5 uploads may be pending per user.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUploadRequest' }
+      responses:
+        '201':
+          description: Upload registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateUploadResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: '`UNAUTHORIZED` or `TOKEN_INVALID`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413': { $ref: '#/components/responses/FileTooLarge' }
+        '429':
+          description: '`RATE_LIMITED`: too many requests, or 5 uploads already pending'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/documents/{id}/complete:
+    post:
+      tags: [Documents]
+      summary: Confirm an upload and queue processing (UC-05 steps 5–8)
+      description: |
+        Checks the stored object (size ≤ 50 MB, first bytes `%PDF-`). If valid, the document
+        becomes `uploaded` and ingestion is queued (202). If not, the object and record are
+        deleted. Repeating the call after success returns the current document and queues
+        nothing. Only the uploader can complete; any other id returns 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '202':
+          description: Accepted; processing continues asynchronously
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentResponse' }
+        '400':
+          description: '`VALIDATION_ERROR`: not a PDF ("Invalid file type. Please upload a PDF document.") or nothing was uploaded'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: '`UNAUTHORIZED` or `TOKEN_INVALID`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: "`NOT_FOUND`: no such pending upload of the caller's"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413': { $ref: '#/components/responses/FileTooLarge' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -323,6 +397,11 @@ components:
   responses:
     ValidationError:
       description: '`VALIDATION_ERROR`; `details` lists every failed field and rule'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    FileTooLarge:
+      description: '`FILE_TOO_LARGE`: "File size exceeds the 50 MB limit." Same code whether the size was declared or measured after upload.'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -460,6 +539,82 @@ components:
             user: { $ref: '#/components/schemas/PublicUser' }
             workspace: { $ref: '#/components/schemas/PublicWorkspace' }
 
+    CreateUploadRequest:
+      type: object
+      required: [filename, contentType, sizeBytes]
+      properties:
+        filename:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 255,
+            description: Must end in .pdf; no control characters or slashes,
+          }
+        contentType: { type: string, const: application/pdf }
+        sizeBytes: { type: integer, minimum: 1, maximum: 52428800 }
+
+    PublicDocument:
+      type: object
+      required:
+        [
+          id,
+          title,
+          originalFilename,
+          sizeBytes,
+          pageCount,
+          chunkCount,
+          status,
+          failureReason,
+          uploadedAt,
+          updatedAt,
+        ]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        originalFilename: { type: string }
+        sizeBytes: { type: integer }
+        pageCount: { type: [integer, 'null'] }
+        chunkCount: { type: [integer, 'null'] }
+        status:
+          type: string
+          enum:
+            [
+              uploading,
+              uploaded,
+              extracting,
+              chunking,
+              embedding,
+              indexing,
+              ready,
+              failed,
+              deleting,
+            ]
+        failureReason: { type: [string, 'null'] }
+        uploadedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CreateUploadResponse:
+      type: object
+      required: [document, upload]
+      properties:
+        document: { $ref: '#/components/schemas/PublicDocument' }
+        upload:
+          type: object
+          required: [url, headers, expiresAt]
+          properties:
+            url: { type: string, description: Presigned PUT URL (R2) }
+            headers:
+              type: object
+              additionalProperties: { type: string }
+              description: Send with the PUT exactly as given; they are signed
+            expiresAt: { type: string, format: date-time }
+
+    DocumentResponse:
+      type: object
+      required: [document]
+      properties:
+        document: { $ref: '#/components/schemas/PublicDocument' }
+
     ErrorResponse:
       type: object
       required: [error]
@@ -483,6 +638,7 @@ components:
                 - NOT_FOUND
                 - RATE_LIMITED
                 - PAYLOAD_TOO_LARGE
+                - FILE_TOO_LARGE
                 - SERVICE_UNAVAILABLE
                 - INTERNAL_ERROR
             message: { type: string }
