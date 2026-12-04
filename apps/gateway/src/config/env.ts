@@ -30,6 +30,7 @@ const BUCKET_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const UPLOAD_URL_TTL_SECONDS = 10 * 60;
 const UPLOAD_EXPIRY_SECONDS = 60 * 60;
 const MAX_PENDING_UPLOADS = 5;
+const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
 
 const atLeastBytes = (min: number) => (s: string) => Buffer.byteLength(s, 'utf8') >= min;
 
@@ -98,6 +99,8 @@ const envSchema = z
     UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(UPLOAD_URL_TTL_SECONDS),
     UPLOAD_EXPIRY_SECONDS: z.coerce.number().int().positive().default(UPLOAD_EXPIRY_SECONDS),
     MAX_PENDING_UPLOADS: z.coerce.number().int().positive().default(MAX_PENDING_UPLOADS),
+    // C16: viewer / AI-service download URLs live for 5 minutes.
+    DOWNLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(DOWNLOAD_URL_TTL_SECONDS),
 
     // ADR-009 / Phase 2 D11: the worker calls the AI service with this shared key.
     AI_SERVICE_URL: z.url({ protocol: /^https?$/ }),

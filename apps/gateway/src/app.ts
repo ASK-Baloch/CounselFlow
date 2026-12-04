@@ -47,6 +47,7 @@ export type AppConfig = Pick<
   | 'UPLOAD_URL_TTL_SECONDS'
   | 'UPLOAD_EXPIRY_SECONDS'
   | 'MAX_PENDING_UPLOADS'
+  | 'DOWNLOAD_URL_TTL_SECONDS'
 >;
 
 export interface AppDependencies {
@@ -154,6 +155,7 @@ export function createApp({
       uploadUrlTtlSeconds: config.UPLOAD_URL_TTL_SECONDS,
       uploadExpirySeconds: config.UPLOAD_EXPIRY_SECONDS,
       maxPendingUploads: config.MAX_PENDING_UPLOADS,
+      downloadUrlTtlSeconds: config.DOWNLOAD_URL_TTL_SECONDS,
     },
     logger,
     now,

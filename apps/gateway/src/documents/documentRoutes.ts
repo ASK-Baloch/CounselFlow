@@ -2,15 +2,21 @@ import {
   FILE_TOO_LARGE_MESSAGE,
   MAX_DOCUMENT_BYTES,
   createUploadRequestSchema,
+  listDocumentsQuerySchema,
   type CompleteUploadResponse,
   type CreateUploadRequest,
   type CreateUploadResponse,
+  type DocumentFileResponse,
+  type DocumentResponse,
+  type ListDocumentsQuery,
+  type ListDocumentsResponse,
   type PublicDocument,
 } from '@counselflow/shared';
 import { Router, type RequestHandler } from 'express';
 import { getAuthContext } from '../auth/requireAuth.js';
 import { HttpError } from '../lib/httpError.js';
 import { validateBody } from '../middleware/validateBody.js';
+import { getValidQuery, validateQuery } from '../middleware/validateQuery.js';
 import type { DocumentRecordDocument } from '../models/index.js';
 import { getWorkspaceScope, workspaceScope } from '../workspaces/workspaceScope.js';
 import type { DocumentService } from './documentService.js';
@@ -67,6 +73,46 @@ export function documentRouter(service: DocumentService, requireAuth: RequestHan
       res.status(201).json(body);
     },
   );
+
+  // SRS-15: the paginated, sortable library.
+  router.get('/', validateQuery(listDocumentsQuerySchema), async (_req, res) => {
+    const query = getValidQuery<ListDocumentsQuery>(res);
+    const { documents, total } = await service.listDocuments(getWorkspaceScope(res), query);
+    const body: ListDocumentsResponse = {
+      documents: documents.map(toPublicDocument),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
+    res.json(body);
+  });
+
+  router.get('/:id', async (req, res) => {
+    const document = await service.getDocument(getWorkspaceScope(res), req.params.id);
+    const body: DocumentResponse = { document: toPublicDocument(document) };
+    res.json(body);
+  });
+
+  // C16: the viewer gets a short-lived presigned GET.
+  router.get('/:id/file', async (req, res) => {
+    const file = await service.getDownloadUrl(getWorkspaceScope(res), req.params.id);
+    const body: DocumentFileResponse = { url: file.url, expiresAt: file.expiresAt.toISOString() };
+    res.json(body);
+  });
+
+  // SRS-17 / plan D7: the client confirms first; deletion then runs as a job (202).
+  router.delete('/:id', async (req, res) => {
+    const document = await service.requestDeletion(getWorkspaceScope(res), req.params.id);
+    const body: DocumentResponse = { document: toPublicDocument(document) };
+    res.status(202).json(body);
+  });
+
+  // Plan D15 / C22: Retry.
+  router.post('/:id/reprocess', async (req, res) => {
+    const document = await service.reprocess(getWorkspaceScope(res), req.params.id);
+    const body: DocumentResponse = { document: toPublicDocument(document) };
+    res.status(202).json(body);
+  });
 
   // UC-05 steps 5–8: validate the stored file and queue UC-06 (202: processing continues).
   router.post('/:id/complete', async (req, res) => {

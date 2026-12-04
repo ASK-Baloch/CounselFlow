@@ -39,6 +39,7 @@ describe('loadEnv', () => {
       UPLOAD_URL_TTL_SECONDS: 600,
       UPLOAD_EXPIRY_SECONDS: 3600,
       MAX_PENDING_UPLOADS: 5,
+      DOWNLOAD_URL_TTL_SECONDS: 300,
     });
   });
 

@@ -77,3 +77,36 @@ export type CreateUploadResponse = z.infer<typeof createUploadResponseSchema>;
 // POST /api/v1/documents/:id/complete → 202.
 export const completeUploadResponseSchema = z.object({ document: publicDocumentSchema });
 export type CompleteUploadResponse = z.infer<typeof completeUploadResponseSchema>;
+
+// GET /api/v1/documents (SRS-15, plan D16): 20 per page, newest first by default.
+export const DOCUMENT_SORT_FIELDS = ['name', 'uploadedAt', 'status', 'pageCount'] as const;
+export const DEFAULT_DOCUMENT_PAGE_SIZE = 20;
+export const MAX_DOCUMENT_PAGE_SIZE = 100;
+
+export const listDocumentsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_DOCUMENT_PAGE_SIZE)
+    .default(DEFAULT_DOCUMENT_PAGE_SIZE),
+  sort: z.enum(DOCUMENT_SORT_FIELDS).default('uploadedAt'),
+  order: z.enum(['asc', 'desc']).default('desc'),
+});
+export type ListDocumentsQuery = z.infer<typeof listDocumentsQuerySchema>;
+
+export const listDocumentsResponseSchema = z.object({
+  documents: z.array(publicDocumentSchema),
+  page: z.number(),
+  pageSize: z.number(),
+  total: z.number(),
+});
+export type ListDocumentsResponse = z.infer<typeof listDocumentsResponseSchema>;
+
+export const documentResponseSchema = z.object({ document: publicDocumentSchema });
+export type DocumentResponse = z.infer<typeof documentResponseSchema>;
+
+// GET /api/v1/documents/:id/file: a short-lived presigned GET for the viewer (C16).
+export const documentFileResponseSchema = z.object({ url: z.string(), expiresAt: z.string() });
+export type DocumentFileResponse = z.infer<typeof documentFileResponseSchema>;

@@ -263,7 +263,12 @@ describe('expire-upload handler (C15)', () => {
       const caller = await registerAndLogin('owner@test.counselflow.local');
       const service = new DocumentService(
         storage,
-        { uploadUrlTtlSeconds: 600, uploadExpirySeconds: 3600, maxPendingUploads: 5 },
+        {
+          uploadUrlTtlSeconds: 600,
+          uploadExpirySeconds: 3600,
+          maxPendingUploads: 5,
+          downloadUrlTtlSeconds: 300,
+        },
         createLogger('silent'),
         clock.now,
       );

@@ -35,6 +35,7 @@ export const testConfig: AppConfig = {
   UPLOAD_URL_TTL_SECONDS: 600,
   UPLOAD_EXPIRY_SECONDS: 3600,
   MAX_PENDING_UPLOADS: 5,
+  DOWNLOAD_URL_TTL_SECONDS: 300,
 };
 
 /** Captures outgoing email in memory; optionally fails, to test UC-04 alternative 4. */
