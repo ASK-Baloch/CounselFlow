@@ -149,10 +149,10 @@ CI (`.github/workflows/ci.yml`) runs the same checks on every push and PR to `de
 
 **Tooling notes for Claude on this machine.**
 
-- Windows Application Control blocks uv-generated `.exe` launchers, so scripts call `uv run python -m pytest` and `python -m uvicorn`.
+- Windows Application Control blocks uv-generated `.exe` launchers, so scripts call `uv run python -m pytest` and `python -m uvicorn`. Since 2026-12-04 it also blocks `services/ai/.venv/Scripts/python.exe`, so `uv run` fails locally; run the uv-managed base interpreter instead, from `services/ai` with `PYTHONPATH=.venv\Lib\site-packages;.` (path from the `home` line of `.venv/pyvenv.cfg`), e.g. `<base>\python.exe -m pytest`. CI is unaffected.
 - Node 24 comes from fnm, which the tool shells do not load automatically: start every PowerShell command with `. $PROFILE` (the profile runs `fnm env --use-on-cd --version-file-strategy=recursive`) and run Node commands from the repo root. Confirm with `node -v`.
 - Prefer the PowerShell tool; the Bash tool's environment is stale (no fnm) and has dropped output.
-- PowerShell 5.1 splits native arguments at embedded double quotes: write commit messages and PR bodies to a file and pass `git commit -F <file>` / `gh pr create --body-file <file>`.
+- PowerShell 5.1 splits native arguments at embedded double quotes: write commit messages and PR bodies to a file (with the Write tool: `Set-Content -Encoding utf8` adds a BOM that ends up in the commit subject) and pass `git commit -F <file>` / `gh pr create --body-file <file>`.
 - After stopping dev servers, check ports 3000/5000/8000 and stop leftover processes (including uvicorn's reload worker).
 
 ## 11. Stop and ask before you
