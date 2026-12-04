@@ -26,6 +26,11 @@ const MIN_SERVICE_KEY_BYTES = 32;
 // S3/R2 bucket naming: 3–63 lowercase letters, digits and hyphens.
 const BUCKET_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 
+// ADR-008 / plan D8: 10-minute upload URL, sweep after 1 hour, at most 5 pending per user.
+const UPLOAD_URL_TTL_SECONDS = 10 * 60;
+const UPLOAD_EXPIRY_SECONDS = 60 * 60;
+const MAX_PENDING_UPLOADS = 5;
+
 const atLeastBytes = (min: number) => (s: string) => Buffer.byteLength(s, 'utf8') >= min;
 
 const envSchema = z
@@ -89,6 +94,10 @@ const envSchema = z
     R2_ACCESS_KEY_ID: z.string().min(1),
     R2_SECRET_ACCESS_KEY: z.string().min(1),
     R2_BUCKET: z.string().regex(BUCKET_NAME_PATTERN, 'must be a valid bucket name'),
+    // ADR-008 / plan D8: upload URL lifetime, sweep age for unconfirmed uploads, pending cap.
+    UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(UPLOAD_URL_TTL_SECONDS),
+    UPLOAD_EXPIRY_SECONDS: z.coerce.number().int().positive().default(UPLOAD_EXPIRY_SECONDS),
+    MAX_PENDING_UPLOADS: z.coerce.number().int().positive().default(MAX_PENDING_UPLOADS),
 
     // ADR-009 / Phase 2 D11: the worker calls the AI service with this shared key.
     AI_SERVICE_URL: z.url({ protocol: /^https?$/ }),

@@ -35,6 +35,10 @@ describe('loadEnv', () => {
       PASSWORD_RESET_TTL_SECONDS: 1800,
       MAIL_TRANSPORT: 'file',
       DEV_MAIL_DIR: '.dev-mail',
+      // ADR-008 / plan D8.
+      UPLOAD_URL_TTL_SECONDS: 600,
+      UPLOAD_EXPIRY_SECONDS: 3600,
+      MAX_PENDING_UPLOADS: 5,
     });
   });
 
