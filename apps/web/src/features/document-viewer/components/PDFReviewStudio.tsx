@@ -78,7 +78,7 @@ export function PDFReviewStudio({
           <div className="text-[11px] text-slate-500">Secure PDF Workbench</div>
         </div>
         <span className="text-[10px] font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">
-          LOCAL RENDER
+          PRIVATE VIEW
         </span>
       </div>
       <PDFToolbar />

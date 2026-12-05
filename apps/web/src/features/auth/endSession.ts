@@ -15,8 +15,8 @@ function channel(): BroadcastChannel | null {
 
 /**
  * UC-03 step 6: clears all local session data and cached workspace state in this tab: the
- * in-memory access token, every cached query, the chat and PDF-viewer stores, and the PDFs kept
- * in IndexedDB (approved: logout removes locally stored documents).
+ * in-memory access token, every cached query, the chat and PDF-viewer stores, and any PDFs an
+ * earlier build kept in IndexedDB (approved: logout removes locally stored documents).
  */
 export async function clearLocalSession(): Promise<void> {
   setAccessToken(null);

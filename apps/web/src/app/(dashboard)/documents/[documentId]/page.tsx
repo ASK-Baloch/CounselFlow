@@ -20,7 +20,9 @@ import { ChatDrawer } from '@/features/grounded-chat/components/ChatDrawer';
 import { RiskAuditDrawer } from '@/features/risk-audit/components/RiskAuditDrawer';
 import { ExecutiveMemoView } from '@/features/executive-summary/components/ExecutiveMemoView';
 import { KeyTermsPanel } from '@/features/executive-summary/components/KeyTermsPanel';
-import { getLocalDocument } from '@/lib/localDocuments';
+import type { DocumentStatus } from '@counselflow/shared';
+import { getDocument, getDocumentFileUrl } from '@/features/documents/documentsApi';
+import { STATUS_LABELS } from '@/features/documents/components/DocumentStatusBadge';
 import { useDocumentViewerStore } from '@/features/document-viewer/stores/useDocumentViewerStore';
 
 function LocalAnalysisNotice({ type }: { type: 'risk' | 'memo' | 'terms' }) {
@@ -39,8 +41,7 @@ function LocalAnalysisNotice({ type }: { type: 'risk' | 'memo' | 'terms' }) {
               : 'executive memo'}
         </h3>
         <p className="mt-2 text-sm leading-6 text-slate-500">
-          Your uploaded PDF is loaded locally and never sent anywhere in this frontend build. The
-          production RAG service can be connected through the existing streaming endpoint.
+          Analysis of uploaded documents arrives with the grounded review and risk audit phases.
         </p>
       </div>
     </div>
@@ -54,13 +55,13 @@ export default function ReviewPage() {
   const [documentUrl, setDocumentUrl] = useState('');
   const [documentTitle, setDocumentTitle] = useState('');
   const [pageCount, setPageCount] = useState<number | null>(null);
+  const [status, setStatus] = useState<DocumentStatus>('ready');
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const resetViewer = useDocumentViewerStore((s) => s.resetViewer);
   const isDemoDocument = documentId === 'demo-contract';
   useEffect(() => {
     let cancelled = false;
-    let objectUrl = '';
     resetViewer();
     setPageCount(isDemoDocument ? 4 : null);
     setNotFound(false);
@@ -73,16 +74,14 @@ export default function ReviewPage() {
     }
     void (async () => {
       try {
-        const document = await getLocalDocument(documentId);
+        // C16: the record, then a short-lived presigned GET for the file itself.
+        const document = await getDocument(documentId);
+        const fileUrl = await getDocumentFileUrl(documentId);
         if (cancelled) return;
-        if (!document) {
-          setNotFound(true);
-          setLoading(false);
-          return;
-        }
-        objectUrl = URL.createObjectURL(document.blob);
-        setDocumentTitle(document.name);
-        setDocumentUrl(objectUrl);
+        setDocumentTitle(document.title);
+        setStatus(document.status);
+        setPageCount(document.pageCount);
+        setDocumentUrl(fileUrl);
         setLoading(false);
       } catch {
         if (!cancelled) {
@@ -93,7 +92,6 @@ export default function ReviewPage() {
     })();
     return () => {
       cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [documentId, isDemoDocument, resetViewer]);
   if (loading)
@@ -112,7 +110,7 @@ export default function ReviewPage() {
           <UploadCloud className="mx-auto text-slate-400" size={30} />
           <h1 className="mt-4 text-xl font-semibold">Document is not available</h1>
           <p className="mt-2 text-sm text-slate-500">
-            It may have been deleted or stored in a different browser.
+            It may have been deleted, or it belongs to another workspace.
           </p>
           <Link href="/documents" className="cf-btn-primary mt-5">
             Go to Documents
@@ -135,15 +133,15 @@ export default function ReviewPage() {
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-slate-900">{documentTitle}</div>
           <div className="mt-0.5 flex items-center gap-2 text-[10px]">
-            <span className="font-semibold text-emerald-600">READY</span>
+            <span
+              className={`font-semibold ${status === 'ready' ? 'text-emerald-600' : 'text-sky-700'}`}
+            >
+              {STATUS_LABELS[status].toUpperCase()}
+            </span>
             <span className="text-slate-300">•</span>
-            <span className="text-slate-400">{pageCount ? `${pageCount} pages` : 'Local PDF'}</span>
-            {!isDemoDocument && (
-              <>
-                <span className="text-slate-300">•</span>
-                <span className="font-medium text-teal-700">LOCAL UPLOAD</span>
-              </>
-            )}
+            <span className="text-slate-400">
+              {pageCount ? `${pageCount} pages` : 'Processing'}
+            </span>
           </div>
         </div>
         <div className="ml-auto hidden items-center gap-2 sm:flex">
