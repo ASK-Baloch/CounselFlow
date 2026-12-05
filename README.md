@@ -6,7 +6,7 @@ A polished frontend-only legal operations and AI contract review workspace built
 
 - Professional login / registration experience
 - Executive dashboard with review analytics and risk posture
-- Document library with PDF upload + IndexedDB persistence
+- Document library: upload to private storage, processing status, sorting, delete and retry
 - Split-screen PDF Review Studio
 - Grounded AI chat demo with clickable citations
 - Risk audit scorecard and mitigation suggestions
@@ -26,10 +26,11 @@ Prerequisites: Node.js 24 (see `.nvmrc`), [uv](https://docs.astral.sh/uv/) for t
 
 ```bash
 npm install
+npm run setup:ai   # once: fetches and verifies the tokenizer file the AI service needs
 npm run dev
 ```
 
-This starts the web app on `http://localhost:3000`, the gateway on `http://localhost:5000/health`, and the AI service on `http://localhost:8000/health`.
+This starts the web app on `http://localhost:3000`, the gateway on `http://localhost:5000/health`, the job worker, and the AI service on `http://localhost:8000/health`.
 
 `npm install` automatically copies the matching PDF.js worker into `apps/web/public/pdf-worker`, so the PDF viewer does not rely on an external CDN.
 
@@ -59,9 +60,11 @@ This creates the admin `demo@counselflow.local` in the workspace "CounselFlow De
 
 ## PDF uploads
 
-Go to **Documents** and click **Add document**, or drag-and-drop a PDF. PDFs are stored locally in browser IndexedDB in this frontend-only version and are not uploaded to a server.
+Go to **Documents** and drop a PDF (up to 50 MB) on the upload area. The browser sends it straight to a private Cloudflare R2 bucket through a short-lived signed URL; the gateway then checks the stored file (size and `%PDF-` signature) and queues processing. The job worker (`npm run worker`) hands it to the AI service, which extracts and cleans the text, splits it into ~512-token chunks, embeds them and stores the vectors in the workspace's Pinecone namespace. The library shows each stage (Uploaded → Extracting → Chunking → Embedding → Indexing → Ready, or Failed with a reason) and refreshes while anything is in progress. Deleting a document removes its vectors, file and record.
 
-The built-in demo contract includes simulated AI answers, citations, risk findings, key terms and memo content. User-uploaded PDFs can be viewed and navigated; real AI/RAG analysis requires the backend SSE endpoint.
+Needs the R2, Pinecone and AI-service settings in `apps/gateway/.env` and `services/ai/.env` (see the `.env.example` files), and the Pinecone index, created once with `npm run ai:index`.
+
+The built-in sample contract (**Open sample contract**) still uses simulated AI answers, citations, risk findings, key terms and memo content until the grounded-review and risk phases.
 
 ## Backend integration
 
@@ -83,13 +86,13 @@ npm workspaces monorepo:
   - `src/features/document-viewer` — PDF.js viewer, zoom and citation jump
   - `src/features/grounded-chat` — streaming chat UI and SSE integration
   - `src/features/risk-audit`, `src/features/executive-summary` — review modules
-  - `src/lib/localDocuments.ts` — browser-only PDF persistence
+  - `src/features/documents` — library, upload and the documents API client
   - `src/lib/mockData.ts` — frontend demo workspace data
-- `apps/gateway` — Express + TypeScript API gateway: health, authentication, workspaces and roles (see `docs/openapi.yaml`)
-- `services/ai` — FastAPI AI service, Python 3.11 via uv (currently `/health` only)
+- `apps/gateway` — Express + TypeScript API gateway: health, authentication, workspaces, roles and documents (see `docs/openapi.yaml`); the job worker (`src/worker.ts`) runs ingestion and deletion jobs from the MongoDB `jobs` collection
+- `services/ai` — FastAPI AI service, Python 3.11 via uv: PDF extraction, cleaning, chunking, embedding and Pinecone indexing behind internal endpoints called by the worker
 - `packages/shared` — shared Zod schemas and types
 - `docs/adr` — architecture decision records
 
 ## Important
 
-Sign-in, workspaces and roles are real. Documents, AI answers and the other dashboard data are still simulated until later phases. Legal analysis shown for the built-in demo document is illustrative and should not be treated as legal advice.
+Sign-in, workspaces, roles and documents are real. AI answers and the other dashboard data are still simulated until later phases. Legal analysis shown for the built-in demo document is illustrative and should not be treated as legal advice.

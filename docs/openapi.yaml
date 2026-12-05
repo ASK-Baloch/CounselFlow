@@ -436,7 +436,8 @@ paths:
       description: |
         The client asks for confirmation first. The document becomes `deleting` and a job removes
         its vectors, file and record; queued ingestion is cancelled. Idempotent. Only the uploader
-        or a workspace admin may delete; other members get 403 `FORBIDDEN`.
+        or a workspace admin may delete; other members get 403 `FORBIDDEN`. If every deletion
+        attempt fails the document becomes `delete_failed`; deleting it again queues a new attempt.
       security:
         - bearerAuth: []
       responses:

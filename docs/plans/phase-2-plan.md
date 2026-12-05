@@ -88,3 +88,24 @@
 | 2j    | `openapi.yaml`, README, roadmap, CI (Python deps); full manual run with cleanup                                                                                                                                                                                                                                                                                | Exit criteria below                                                        |
 
 **Proposed exit criteria:** an upload reaches Ready with chunks in the workspace namespace; delete removes file, record and vectors; cross-workspace and queue-recovery tests green; CI green on `main`.
+
+## Results (slice 2j, measured 2026-12-05)
+
+### NFR: full document vectorization (SRS §3.3 Performance: < 60 s for a 200-page PDF, async)
+
+A 200-page contract-style PDF with a text layer (845,558 bytes; header, footer and page numbers on every page; generated with PyMuPDF) was uploaded through the API by a `@test.counselflow.local` account and processed against the real services: Atlas, R2, Pinecone `counselflow-dev` and the local AI service and worker (development machine, Windows 11, home broadband). Times are seconds after `POST /documents/:id/complete` returned, from polling `GET /documents/:id` every 100 ms.
+
+| Stage (SRS-16)                                    | Started at | Took       |
+| ------------------------------------------------- | ---------- | ---------- |
+| Uploaded (waiting for the worker's 2 s poll)      | 0.48 s     | 2.8 s      |
+| Extracting + Chunking (chunking under one poll)   | 3.32 s     | 2.2 s      |
+| Embedding (241 chunks, 3 Pinecone embed requests) | 5.54 s     | 14.2 s     |
+| Indexing (241 records, 5 upsert requests)         | 19.73 s    | 11.0 s     |
+| **Uploaded → Ready**                              |            | **30.7 s** |
+
+- Result: **30.7 s, within the 60 s target.** 200 pages, 241 chunks; headers, footers and page numbers were removed (checked locally on the same file).
+- Pinecone usage (C24): 124,374 embedding tokens for 241 chunks, **516 tokens per chunk on average**; the longest chunk was 512 tokens by tiktoken's count (Pinecone reports usage per request, not per chunk).
+- PDF Upload (SRS §3.3, < 15 s): the 0.85 MB PUT to R2 took 2.7 s. A 50 MB upload was not measured.
+- Locally, extraction, cleaning and chunking of this file take 0.5 s; most of the time is Pinecone embedding and upserting.
+- Delete through the API: the document returned 404 after 3.4 s; the R2 object, the record and all 241 vectors were gone; the two finished job records carried a 7-day `expireAt` (TTL index present on Atlas).
+- Counts before / during (Ready) / after cleanup: workspaces 1/2/1, users 1/2/1, sessions 2/3/2, documents 0/1/0, jobs 0/1/0, R2 objects 0/1/0, Pinecone namespaces 0/1/0 and vectors 0/241/0.
