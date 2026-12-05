@@ -26,6 +26,9 @@ export interface MongoJobQueueConfig {
   leaseSeconds: number;
   backoffBaseSeconds: number;
   backoffMaxSeconds: number;
+  /** ADR-009 retention after finishing: succeeded jobs, dead (dead-lettered) jobs. */
+  succeededRetentionSeconds: number;
+  deadRetentionSeconds: number;
 }
 
 const LAST_ERROR_MAX_LENGTH = 1000;
@@ -83,8 +86,14 @@ export class MongoJobQueue implements JobQueue {
   }
 
   async complete(job: ClaimedJob, workerId: string): Promise<boolean> {
+    const now = this.now();
     const res = await JobModel.updateOne(this.heldBy(job, workerId), {
-      $set: { status: 'succeeded', finishedAt: this.now(), leaseExpiresAt: null },
+      $set: {
+        status: 'succeeded',
+        finishedAt: now,
+        expireAt: this.after(now, this.config.succeededRetentionSeconds),
+        leaseExpiresAt: null,
+      },
     });
     return res.modifiedCount === 1;
   }
@@ -94,7 +103,13 @@ export class MongoJobQueue implements JobQueue {
     const lastError = error.slice(0, LAST_ERROR_MAX_LENGTH);
     const dead = job.attempts >= job.maxAttempts;
     const update = dead
-      ? { status: 'dead', finishedAt: now, leaseExpiresAt: null, lastError }
+      ? {
+          status: 'dead',
+          finishedAt: now,
+          expireAt: this.after(now, this.config.deadRetentionSeconds),
+          leaseExpiresAt: null,
+          lastError,
+        }
       : {
           status: 'queued',
           leaseExpiresAt: null,
@@ -112,6 +127,10 @@ export class MongoJobQueue implements JobQueue {
   }
 
   private leaseFrom(now: Date): Date {
-    return new Date(now.getTime() + this.config.leaseSeconds * 1000);
+    return this.after(now, this.config.leaseSeconds);
+  }
+
+  private after(now: Date, seconds: number): Date {
+    return new Date(now.getTime() + seconds * 1000);
   }
 }

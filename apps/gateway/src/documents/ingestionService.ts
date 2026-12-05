@@ -1,4 +1,4 @@
-import type { DocumentStatus } from '@counselflow/shared';
+import { DELETE_FAILED_MESSAGE, type DocumentStatus } from '@counselflow/shared';
 import type { Types } from 'mongoose';
 import type { Logger } from 'pino';
 import { AiServiceError, type AiClient, type ProgressEvent } from '../ai/aiClient.js';
@@ -91,6 +91,15 @@ export class IngestionService {
   /** `onDead` for `ingest`: every attempt failed (UC-06 alt 1). */
   async markFailed(ref: DocumentRef, reason = PROCESSING_FAILED_MESSAGE): Promise<void> {
     await this.updateIfIngesting(ref, { status: 'failed', failureReason: reason });
+  }
+
+  /** `onDead` for `delete-document`: shown in the library; deleting again retries (2026-12-05). */
+  async markDeleteFailed({ workspaceId, documentId }: DocumentRef): Promise<void> {
+    await DocumentModel.updateOne(
+      { _id: documentId, workspaceId, status: 'deleting' },
+      { $set: { status: 'delete_failed', failureReason: DELETE_FAILED_MESSAGE } },
+    );
+    this.logger.error({ documentId: documentId.toString() }, 'Document deletion failed');
   }
 
   /**

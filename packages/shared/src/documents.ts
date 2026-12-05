@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 // SRS-16 / deviation C14: the stored status vocabulary, shared by the gateway and the web app.
 // `uploading` is the pre-state before SRS-16's first state (C15); `deleting` marks a document whose
-// SRS-17 deletion is in progress (Phase 2 plan D7); `failed` carries a reason.
+// SRS-17 deletion is in progress (Phase 2 plan D7); `failed` carries a reason; `delete_failed` marks a
+// deletion whose every attempt failed (with a reason): deleting it again queues a new attempt.
 export const DOCUMENT_STATUSES = [
   'uploading',
   'uploaded',
@@ -13,9 +14,13 @@ export const DOCUMENT_STATUSES = [
   'ready',
   'failed',
   'deleting',
+  'delete_failed',
 ] as const;
 
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+
+// Shown for `delete_failed` (owner decision 2026-12-05).
+export const DELETE_FAILED_MESSAGE = 'Deletion failed. Delete the document again to retry.';
 
 // SRS-13 / UC-05: genuine PDFs of at most 50 MB.
 export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;

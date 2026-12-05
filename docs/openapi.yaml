@@ -706,6 +706,7 @@ components:
               ready,
               failed,
               deleting,
+              delete_failed,
             ]
         failureReason: { type: [string, 'null'] }
         uploadedAt: { type: string, format: date-time }

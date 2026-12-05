@@ -18,6 +18,7 @@ import { ensureIndexes } from './models/index.js';
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL).child({ process: 'worker' });
 const now = () => new Date();
+const DAY_SECONDS = 24 * 60 * 60;
 
 async function main(): Promise<void> {
   await connectDatabase(env.MONGODB_URI, env.MONGODB_DB_NAME);
@@ -27,6 +28,8 @@ async function main(): Promise<void> {
       leaseSeconds: env.JOB_LEASE_SECONDS,
       backoffBaseSeconds: env.JOB_BACKOFF_BASE_SECONDS,
       backoffMaxSeconds: env.JOB_BACKOFF_MAX_SECONDS,
+      succeededRetentionSeconds: env.JOB_SUCCEEDED_RETENTION_DAYS * DAY_SECONDS,
+      deadRetentionSeconds: env.JOB_DEAD_RETENTION_DAYS * DAY_SECONDS,
     },
     now,
   );

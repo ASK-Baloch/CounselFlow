@@ -31,6 +31,9 @@ const jobSchema = new Schema(
     // Error message only (never document contents or secrets, CLAUDE.md §6).
     lastError: { type: String, default: null, maxlength: LAST_ERROR_MAX_LENGTH },
     finishedAt: { type: Date, default: null },
+    // ADR-009 retention: set when the job finishes (succeeded + 7 days, dead + 30 days); the TTL
+    // index below removes the job then. Null while queued or running, so live jobs never expire.
+    expireAt: { type: Date, default: null },
   },
   { collection: 'jobs', timestamps: true },
 );
@@ -40,6 +43,8 @@ jobSchema.index({ status: 1, runAfter: 1 });
 jobSchema.index({ status: 1, leaseExpiresAt: 1 });
 // Finding a document's jobs (reprocess, delete, cleanup).
 jobSchema.index({ documentId: 1 });
+// TTL: MongoDB deletes the job once expireAt has passed (ADR-009 retention).
+jobSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 export type Job = InferSchemaType<typeof jobSchema>;
 export type JobDocument = HydratedDocument<Job>;

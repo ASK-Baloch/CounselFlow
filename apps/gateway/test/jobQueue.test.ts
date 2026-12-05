@@ -18,7 +18,13 @@ import {
 } from './testDatabase.js';
 
 // ADR-009 values.
-const CONFIG = { leaseSeconds: 300, backoffBaseSeconds: 30, backoffMaxSeconds: 600 };
+const CONFIG = {
+  leaseSeconds: 300,
+  backoffBaseSeconds: 30,
+  backoffMaxSeconds: 600,
+  succeededRetentionSeconds: 7 * 86_400,
+  deadRetentionSeconds: 30 * 86_400,
+};
 const WORKER_CONFIG = { pollIntervalMs: 10, heartbeatIntervalMs: 60_000 };
 const logger = createLogger('silent');
 
@@ -103,6 +109,8 @@ describe('MongoJobQueue (ADR-009)', () => {
     const dead = await reload(_id);
     expect(dead.status).toBe('dead');
     expect(dead.lastError).toBe('still broken');
+    // ADR-009 retention: a dead job expires 30 days after it finished.
+    expect(dead.expireAt?.getTime()).toBe(clock.now().getTime() + 30 * 86_400_000);
     clock.advanceSeconds(3600);
     expect(await queue.claim('w', ['ingest'])).toBeNull();
   });
@@ -122,8 +130,18 @@ describe('JobWorker', () => {
     const run = vi.fn().mockResolvedValue(undefined);
     expect(await worker({ ingest: { run } }).runOnce()).toBe(true);
     expect(run).toHaveBeenCalledOnce();
-    expect((await reload(_id)).status).toBe('succeeded');
+    const done = await reload(_id);
+    expect(done.status).toBe('succeeded');
+    // ADR-009 retention: a succeeded job expires 7 days after it finished.
+    expect(done.expireAt?.getTime()).toBe(clock.now().getTime() + 7 * 86_400_000);
     expect(await worker({ ingest: { run } }).runOnce()).toBe(false);
+  });
+
+  it('never sets an expiry on queued or running jobs', async () => {
+    const { _id } = await enqueue();
+    expect((await reload(_id)).expireAt).toBeNull();
+    await queue.claim('w', ['ingest']);
+    expect((await reload(_id)).expireAt).toBeNull();
   });
 
   it('retries a failing handler and calls onDead once when attempts run out', async () => {

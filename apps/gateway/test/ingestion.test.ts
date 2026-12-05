@@ -1,3 +1,4 @@
+import { DELETE_FAILED_MESSAGE } from '@counselflow/shared';
 import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AiClient, IngestRequest, IngestResult, ProgressEvent } from '../src/ai/aiClient.js';
@@ -19,7 +20,13 @@ import {
 } from './testDatabase.js';
 
 const TEST_TIMEOUT_MS = 60_000;
-const QUEUE = { leaseSeconds: 300, backoffBaseSeconds: 30, backoffMaxSeconds: 600 };
+const QUEUE = {
+  leaseSeconds: 300,
+  backoffBaseSeconds: 30,
+  backoffMaxSeconds: 600,
+  succeededRetentionSeconds: 7 * 86_400,
+  deadRetentionSeconds: 30 * 86_400,
+};
 const NO_TEXT = 'Unable to extract text from this document. Please ensure it is a text-based PDF.';
 const DONE: IngestResult = {
   type: 'done',
@@ -77,6 +84,7 @@ let clock: TestClock;
 let storage: MemoryDocumentStorage;
 let ai: FakeAi;
 let worker: JobWorker;
+let documents: DocumentService;
 const logger = createLogger('silent');
 
 beforeAll(startTestDatabase, TEST_DB_STARTUP_TIMEOUT_MS);
@@ -86,7 +94,7 @@ beforeEach(async () => {
   clock = new TestClock();
   storage = new MemoryDocumentStorage();
   ai = new FakeAi(storage);
-  const documents = new DocumentService(
+  documents = new DocumentService(
     storage,
     {
       uploadUrlTtlSeconds: 600,
@@ -244,6 +252,38 @@ describe('delete-document job (SRS-17, plan D7)', { timeout: TEST_TIMEOUT_MS }, 
 
     ai.deleteFails = false;
     clock.advanceSeconds(60);
+    await worker.runOnce();
+    expect(await reload(doc)).toBeNull();
+    expect(storage.has(doc.storagePath)).toBe(false);
+  });
+  it('marks the document delete_failed after the last attempt; deleting again retries', async () => {
+    const doc = await seedUploaded('deleting');
+    ai.deleteFails = true;
+    for (const wait of [60, 120, 240, 0]) {
+      await worker.runOnce();
+      clock.advanceSeconds(wait);
+    }
+    expect((await jobOf(doc))?.status).toBe('dead');
+    expect(await reload(doc)).toMatchObject({
+      status: 'delete_failed',
+      failureReason: DELETE_FAILED_MESSAGE,
+    });
+    // Shown in the library, with its file and record still in place.
+    const scope = { workspaceId: doc.workspaceId };
+    const listed = await documents.listDocuments(scope, {
+      page: 1,
+      pageSize: 20,
+      sort: 'uploadedAt',
+      order: 'desc',
+    });
+    expect(listed.documents.map((d) => d.status)).toEqual(['delete_failed']);
+    expect(storage.has(doc.storagePath)).toBe(true);
+
+    ai.deleteFails = false;
+    const actor = { userId: doc.uploadedBy.toString(), role: 'standard' as const };
+    const retried = await documents.requestDeletion(scope, actor, doc.id);
+    expect(retried).toMatchObject({ status: 'deleting', failureReason: null });
+    expect(await JobModel.countDocuments({ documentId: doc._id, status: 'queued' })).toBe(1);
     await worker.runOnce();
     expect(await reload(doc)).toBeNull();
     expect(storage.has(doc.storagePath)).toBe(false);

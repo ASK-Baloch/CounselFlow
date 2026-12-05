@@ -22,6 +22,9 @@ Hosting constraints (checked 2026-12-02):
 - **Worker:** a Node process in the gateway codebase with its own entrypoint (`npm run worker`), separate from the API process. It claims jobs and calls the AI service's `POST /internal/ingest`, which streams progress (`extracting`, `chunking`, `embedding`, `indexing`, `done`) as newline-delimited JSON; the worker turns each event into the SRS-16 status. The AI service receives a presigned GET URL for the PDF and never touches MongoDB or R2.
 - **Hosting (development and Render free):** the worker runs as a second process next to the gateway API. Because it keeps its own entrypoint, it can move to a separate Render background worker later with no code change. The worker retries calls to the AI service while it wakes from a cold start.
 - Abandoned-upload sweeping (ADR-008) runs as a periodic job on the same queue.
+- **Retention (amended 2026-12-05):** a finished job gets `expireAt`: succeeded jobs 7 days after finishing, dead jobs 30 days (`JOB_SUCCEEDED_RETENTION_DAYS`, `JOB_DEAD_RETENTION_DAYS`). A TTL index on `expireAt` lets MongoDB delete them; queued and running jobs have no `expireAt` and never expire. Dead jobs are kept longer so failures can be investigated.
+- **Failed deletion (amended 2026-12-05):** when every attempt of a `delete-document` job fails, the document becomes `delete_failed` with a reason and stays in the library; deleting it again queues a new attempt.
+- **Pinecone namespaces (amended 2026-12-05):** a workspace's namespace lives as long as the workspace (SRS-11). Deleting documents removes their vectors but keeps the namespace, even when empty. Deleting a workspace (Phase 6) must delete its namespace. Manual test runs against shared services delete the test workspace's namespace as part of their cleanup.
 
 ## Alternatives considered
 

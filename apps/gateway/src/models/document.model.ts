@@ -7,7 +7,7 @@ const FAILURE_REASON_MAX_LENGTH = 500;
 
 /**
  * Library sort order for `status`: pipeline order, then `ready`, with `failed` last. `uploading`
- * never appears in the library; `deleting` is transient and sorts just before `failed`.
+ * never appears in the library; `deleting` and `delete_failed` sort just before `failed`.
  */
 export const STATUS_RANK: Record<DocumentStatus, number> = {
   uploading: 0,
@@ -18,7 +18,8 @@ export const STATUS_RANK: Record<DocumentStatus, number> = {
   indexing: 5,
   ready: 6,
   deleting: 7,
-  failed: 8,
+  delete_failed: 8,
+  failed: 9,
 };
 
 // Chapter 3 Figure 3.13 (documents) with deviations C14–C17:

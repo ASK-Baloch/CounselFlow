@@ -34,12 +34,13 @@ const EXPECTED_INDEXES: Record<string, IndexInfo[]> = {
     { key: { workspaceId: 1, uploadedAt: -1 } },
     { key: { storagePath: 1 }, unique: true },
   ],
-  // ADR-009 / C18: the two claim paths and per-document lookups.
+  // ADR-009 / C18: the two claim paths, per-document lookups, and the retention TTL.
   jobs: [
     { key: { _id: 1 } },
     { key: { status: 1, runAfter: 1 } },
     { key: { status: 1, leaseExpiresAt: 1 } },
     { key: { documentId: 1 } },
+    { key: { expireAt: 1 }, expireAfterSeconds: 0 },
   ],
 };
 

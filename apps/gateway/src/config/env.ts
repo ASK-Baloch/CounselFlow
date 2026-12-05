@@ -38,6 +38,9 @@ const JOB_HEARTBEAT_SECONDS = 60;
 const JOB_POLL_INTERVAL_MS = 2000;
 const JOB_BACKOFF_BASE_SECONDS = 30;
 const JOB_BACKOFF_MAX_SECONDS = 10 * 60;
+// ADR-009 retention: finished jobs are kept for inspection, then removed by a TTL index.
+const JOB_SUCCEEDED_RETENTION_DAYS = 7;
+const JOB_DEAD_RETENTION_DAYS = 30;
 
 // Plan D9: an ingest request streams for the whole pipeline; other AI calls are short.
 const AI_INGEST_TIMEOUT_SECONDS = 15 * 60;
@@ -118,6 +121,12 @@ const envSchema = z
     JOB_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(JOB_POLL_INTERVAL_MS),
     JOB_BACKOFF_BASE_SECONDS: z.coerce.number().int().positive().default(JOB_BACKOFF_BASE_SECONDS),
     JOB_BACKOFF_MAX_SECONDS: z.coerce.number().int().positive().default(JOB_BACKOFF_MAX_SECONDS),
+    JOB_SUCCEEDED_RETENTION_DAYS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(JOB_SUCCEEDED_RETENTION_DAYS),
+    JOB_DEAD_RETENTION_DAYS: z.coerce.number().int().positive().default(JOB_DEAD_RETENTION_DAYS),
 
     // ADR-009 / Phase 2 D11: the worker calls the AI service with this shared key.
     AI_SERVICE_URL: z.url({ protocol: /^https?$/ }),

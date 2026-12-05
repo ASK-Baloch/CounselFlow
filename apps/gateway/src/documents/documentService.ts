@@ -51,6 +51,8 @@ const SORT_FIELD: Record<ListDocumentsQuery['sort'], string> = {
 // Names sort as people expect ("apple" before "Banana").
 const CASE_INSENSITIVE = { locale: 'en', strength: 2 };
 const REPROCESSABLE = new Set<DocumentStatus>(['ready', 'failed']);
+// Documents on their way out: listed, but no file or reprocessing (the file may already be gone).
+const LEAVING = new Set<DocumentStatus>(['deleting', 'delete_failed']);
 
 function notFound(): HttpError {
   return new HttpError(404, 'NOT_FOUND', 'Document not found.');
@@ -188,7 +190,14 @@ export class DocumentService {
           { session: dbSession },
         );
         await JobModel.create(
-          [{ type: 'ingest', workspaceId: scope.workspaceId, documentId: document._id }],
+          [
+            {
+              type: 'ingest',
+              workspaceId: scope.workspaceId,
+              documentId: document._id,
+              runAfter: this.now(),
+            },
+          ],
           { session: dbSession },
         );
       });
@@ -247,7 +256,7 @@ export class DocumentService {
     documentId: string,
   ): Promise<{ url: string; expiresAt: Date }> {
     const document = await this.findInLibrary(scope, documentId);
-    if (!document || document.status === 'deleting') throw notFound();
+    if (!document || LEAVING.has(document.status)) throw notFound();
     const ttl = this.config.downloadUrlTtlSeconds;
     return {
       url: await this.storage.presignDownload(document.storagePath, ttl),
@@ -272,7 +281,13 @@ export class DocumentService {
       throw new HttpError(403, 'FORBIDDEN', 'Only the uploader or an administrator can delete it.');
     }
     if (document.status === 'deleting') return document;
-    return this.transitionWithJob(document, { status: 'deleting' }, 'delete-document', ['ingest']);
+    // From `delete_failed` this is the user's retry: a fresh deletion job.
+    return this.transitionWithJob(
+      document,
+      { status: 'deleting', failureReason: null },
+      'delete-document',
+      ['ingest'],
+    );
   }
 
   /**
@@ -282,7 +297,7 @@ export class DocumentService {
    */
   async reprocess(scope: WorkspaceScope, documentId: string): Promise<DocumentRecordDocument> {
     const document = await this.findInLibrary(scope, documentId);
-    if (!document || document.status === 'deleting') throw notFound();
+    if (!document || LEAVING.has(document.status)) throw notFound();
     if (!REPROCESSABLE.has(document.status)) return document;
     return this.transitionWithJob(
       document,
@@ -330,7 +345,14 @@ export class DocumentService {
           );
         }
         await JobModel.create(
-          [{ type: jobType, workspaceId: document.workspaceId, documentId: document._id }],
+          [
+            {
+              type: jobType,
+              workspaceId: document.workspaceId,
+              documentId: document._id,
+              runAfter: this.now(),
+            },
+          ],
           { session: dbSession },
         );
       });

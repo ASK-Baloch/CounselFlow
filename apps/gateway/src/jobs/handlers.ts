@@ -22,6 +22,7 @@ export function createJobHandlers(
     // SRS-17 / plan D7: vectors, file, then record.
     'delete-document': {
       run: (job) => ingestion.deleteDocument(job),
+      onDead: (job) => ingestion.markDeleteFailed(job),
     },
   };
 }
