@@ -102,7 +102,12 @@ export function documentRouter(service: DocumentService, requireAuth: RequestHan
 
   // SRS-17 / plan D7: the client confirms first; deletion then runs as a job (202).
   router.delete('/:id', async (req, res) => {
-    const document = await service.requestDeletion(getWorkspaceScope(res), req.params.id);
+    const { userId, role } = getAuthContext(res);
+    const document = await service.requestDeletion(
+      getWorkspaceScope(res),
+      { userId, role },
+      req.params.id,
+    );
     const body: DocumentResponse = { document: toPublicDocument(document) };
     res.status(202).json(body);
   });

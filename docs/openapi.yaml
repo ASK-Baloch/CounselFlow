@@ -388,7 +388,7 @@ paths:
       summary: The workspace document library (SRS-15)
       description: |
         Paginated and sortable. Uploads still in progress (`uploading`) are not listed. Status
-        sorts alphabetically; name sorts case-insensitively; ties are broken by id.
+        sorts by pipeline order (uploaded → … → ready, then failed); name sorts case-insensitively; ties are broken by id.
       security:
         - bearerAuth: []
       parameters:
@@ -435,7 +435,8 @@ paths:
       summary: Delete a document permanently (SRS-17)
       description: |
         The client asks for confirmation first. The document becomes `deleting` and a job removes
-        its vectors, file and record; queued ingestion is cancelled. Idempotent.
+        its vectors, file and record; queued ingestion is cancelled. Idempotent. Only the uploader
+        or a workspace admin may delete; other members get 403 `FORBIDDEN`.
       security:
         - bearerAuth: []
       responses:
@@ -445,6 +446,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DocumentResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: '`FORBIDDEN`: the caller is neither the uploader nor an admin'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '404': { $ref: '#/components/responses/DocumentNotFound' }
 
   /api/v1/documents/{id}/file:

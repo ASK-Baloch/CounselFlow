@@ -17,6 +17,7 @@ import {
   JobModel,
   type DocumentRecordDocument,
   type JobType,
+  type UserRole,
 } from '../models/index.js';
 import {
   documentObjectKey,
@@ -32,13 +33,19 @@ export interface DocumentServiceConfig {
   downloadUrlTtlSeconds: number;
 }
 
+export interface DocumentActor {
+  userId: string;
+  role: UserRole;
+}
+
 const PDF_EXTENSION = /\.pdf$/i;
 
-// API sort names → stored fields (SRS-15: name, upload date, status, page count).
+// API sort names → stored fields (SRS-15: name, upload date, status, page count). Status sorts by
+// pipeline order via the derived `statusRank`.
 const SORT_FIELD: Record<ListDocumentsQuery['sort'], string> = {
   name: 'title',
   uploadedAt: 'uploadedAt',
-  status: 'status',
+  status: 'statusRank',
   pageCount: 'pageCount',
 };
 // Names sort as people expect ("apple" before "Banana").
@@ -251,13 +258,19 @@ export class DocumentService {
   /**
    * SRS-17 / plan D7: marks the document `deleting` and queues the deletion job (vectors, then
    * file, then record) in one transaction. Queued ingestion for it is cancelled. Idempotent.
+   * Only the uploader or a workspace admin may delete (SRS-17 with SRS-06; deviations
+   * clarification); any member may reprocess.
    */
   async requestDeletion(
     scope: WorkspaceScope,
+    actor: DocumentActor,
     documentId: string,
   ): Promise<DocumentRecordDocument> {
     const document = await this.findInLibrary(scope, documentId);
     if (!document) throw notFound();
+    if (actor.role !== 'admin' && !document.uploadedBy.equals(actor.userId)) {
+      throw new HttpError(403, 'FORBIDDEN', 'Only the uploader or an administrator can delete it.');
+    }
     if (document.status === 'deleting') return document;
     return this.transitionWithJob(document, { status: 'deleting' }, 'delete-document', ['ingest']);
   }

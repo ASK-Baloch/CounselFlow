@@ -28,3 +28,5 @@ Each entry records where the implementation differs from, or clarifies, the acce
 ## Clarifications (no deviation)
 
 - **`workspaces` key index.** Ch3's index summary lists `workspaceId (unique)`; Figure 3.12 shows `_id: workspaceId`. The workspace's `_id` is its Workspace ID, so the unique index is MongoDB's built-in `_id` index.
+- **Who may delete a document (SRS-17 with SRS-06).** SRS-17 lets users delete documents but names no role; SRS-06 requires distinct permissions per role. Interpretation (owner decision 2026-12-05): `DELETE /documents/:id` is allowed for the document's uploader or a workspace admin; any other member gets 403 `FORBIDDEN`. Reprocess (Retry) is allowed for any member of the workspace, since it changes no content.
+- **Library status sort.** SRS-15 asks for sorting by status without an order. Status sorts by pipeline order (uploaded, extracting, chunking, embedding, indexing, ready, then failed last), using a `statusRank` field the model derives from `status` on every write (owner decision 2026-12-05).

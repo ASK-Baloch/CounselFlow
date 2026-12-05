@@ -4,11 +4,12 @@ import {
   listDocumentsResponseSchema,
   type DocumentStatus,
 } from '@counselflow/shared';
+import bcrypt from 'bcrypt';
 import type { Express } from 'express';
 import { Types } from 'mongoose';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DocumentModel, JobModel } from '../src/models/index.js';
+import { DocumentModel, JobModel, UserModel } from '../src/models/index.js';
 import { documentObjectKey } from '../src/storage/documentStorage.js';
 import { MemoryDocumentStorage } from '../src/storage/memoryStorage.js';
 import { InMemoryMailer, TestClock, buildTestApp } from './helpers.js';
@@ -52,6 +53,16 @@ async function registerAndLogin(email: string, firmName = 'Khan & Co'): Promise<
     userId: res.body.user.id as string,
     workspaceId: res.body.user.workspaceId as string,
   };
+}
+
+let passwordHash: string | undefined;
+/** Adds a standard member directly (there is no invite endpoint yet) and logs them in. */
+async function addMember(workspaceId: string, email: string): Promise<Caller> {
+  passwordHash ??= await bcrypt.hash(PASSWORD, 12);
+  await UserModel.create({ workspaceId, fullName: email, email, passwordHash, role: 'standard' });
+  const res = await request(app).post('/api/v1/auth/login').send({ email, password: PASSWORD });
+  expect(res.status, `login ${email}`).toBe(200);
+  return { token: res.body.accessToken as string, userId: res.body.user.id as string, workspaceId };
 }
 
 let seq = 0;
@@ -123,8 +134,44 @@ describe('GET /api/v1/documents (SRS-15)', () => {
 
       expect(await titles('sort=name&order=asc')).toEqual(['Apple', 'banana', 'cherry']);
       expect(await titles('sort=name&order=desc')).toEqual(['cherry', 'banana', 'Apple']);
-      expect(await titles('sort=status&order=asc')).toEqual(['cherry', 'Apple', 'banana']);
+      expect(await titles('sort=status&order=asc')).toEqual(['cherry', 'banana', 'Apple']);
       expect(await titles('sort=pageCount&order=desc')).toEqual(['Apple', 'banana', 'cherry']);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'sorts status by pipeline order, failed last, and follows status changes',
+    async () => {
+      const caller = await registerAndLogin('owner@test.counselflow.local');
+      const order: DocumentStatus[] = [
+        'uploaded',
+        'extracting',
+        'chunking',
+        'embedding',
+        'indexing',
+        'ready',
+        'failed',
+      ];
+      // Inserted in reverse alphabetical order so an alphabetical sort would fail.
+      const docs = new Map<DocumentStatus, string>();
+      for (const status of [...order].sort().reverse()) {
+        docs.set(status, (await seed(caller, { title: status, status })).id);
+      }
+      const titles = async (qs: string) =>
+        listDocumentsResponseSchema
+          .parse((await get(caller, `/api/v1/documents?${qs}`)).body)
+          .documents.map((d) => d.title);
+      expect(await titles('sort=status&order=asc')).toEqual(order);
+      expect(await titles('sort=status&order=desc')).toEqual([...order].reverse());
+
+      // Retry moves the failed document back to `uploaded`; its rank moves with it.
+      expect((await reprocess(caller, docs.get('failed') ?? '')).status).toBe(202);
+      expect((await titles('sort=status&order=asc')).slice(0, 2).sort()).toEqual([
+        'failed',
+        'uploaded',
+      ]);
+      expect((await titles('sort=status&order=asc')).at(-1)).toBe('ready');
     },
     TEST_TIMEOUT_MS,
   );
@@ -222,6 +269,38 @@ describe('DELETE /api/v1/documents/:id (SRS-17, plan D7)', () => {
       expect(jobs.map((j) => j.type)).toEqual(['delete-document']);
       // A document being deleted no longer offers its file.
       expect((await get(caller, `/api/v1/documents/${doc.id}/file`)).status).toBe(404);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'allows only the uploader or an admin; any member may reprocess (SRS-17, SRS-06)',
+    async () => {
+      const admin = await registerAndLogin('admin@test.counselflow.local');
+      const alice = await addMember(admin.workspaceId, 'alice@test.counselflow.local');
+      const bob = await addMember(admin.workspaceId, 'bob@test.counselflow.local');
+      const adminsDoc = await seed(admin, { title: 'Admin doc' });
+      const alicesDoc = await seed(alice, { title: 'Alice doc' });
+      const bobsDoc = await seed(bob, { title: 'Bob doc' });
+
+      for (const doc of [adminsDoc, alicesDoc]) {
+        const res = await del(bob, doc.id);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('FORBIDDEN');
+      }
+      // Refused deletions change nothing.
+      expect(await JobModel.countDocuments({})).toBe(0);
+      const untouched = await DocumentModel.findOne({
+        _id: alicesDoc._id,
+        workspaceId: admin.workspaceId,
+      });
+      expect(untouched?.status).toBe('ready');
+
+      expect((await reprocess(bob, alicesDoc.id)).status).toBe(202);
+      expect((await del(alice, alicesDoc.id)).status).toBe(202);
+      expect((await del(admin, bobsDoc.id)).status).toBe(202);
+      // A member still cannot delete once another deletion is under way.
+      expect((await del(bob, alicesDoc.id)).status).toBe(403);
     },
     TEST_TIMEOUT_MS,
   );
