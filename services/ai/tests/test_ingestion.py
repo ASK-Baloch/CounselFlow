@@ -12,16 +12,14 @@ from app.ingestion.cleaning import clean_pages
 from app.ingestion.errors import NO_TEXT_MESSAGE, NoTextError, UnreadablePdfError
 from app.ingestion.extraction import extract_pages, extract_pages_async
 from app.ingestion.models import CleanPage
-from app.settings import Settings
+from tests.support import make_settings
 
 # A4 in points; header and footer sit inside the default 8% bands.
 PAGE_WIDTH, PAGE_HEIGHT = 595, 842
 HEADER_Y, BODY_Y, FOOTER_Y = 30, 120, 820
 
 
-def settings(**overrides: object) -> Settings:
-    # _env_file=None: tests never read services/ai/.env.
-    return Settings(_env_file=None, **overrides)
+settings = make_settings
 
 
 def make_pdf(pages: list[list[tuple[float, str]]]) -> bytes:

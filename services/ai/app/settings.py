@@ -1,16 +1,49 @@
 """Service settings from environment variables (CLAUDE.md §6: thresholds live in config)."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.tokenizer import DEFAULT_CACHE_DIR
+
+# ADR-003: llama-text-embed-v2, 1024 dimensions, cosine. Pinecone accepts at most 96 inputs per
+# embed request for this model.
+MAX_EMBED_BATCH = 96
+# Same floor as the gateway's AI_SERVICE_API_KEY check.
+MIN_SERVICE_KEY_BYTES = 32
+MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     log_level: str = "INFO"
+
+    # Plan D11: the gateway's worker sends this as X-Service-Key.
+    ai_service_api_key: SecretStr
+
+    # ADR-003 / plan D2, D3: one schema-based index, one namespace per workspace.
+    pinecone_api_key: SecretStr
+    pinecone_index: str = Field(min_length=1)
+    pinecone_cloud: str = "aws"
+    pinecone_region: str = "us-east-1"
+    embed_model: str = "llama-text-embed-v2"
+    embed_dimension: int = Field(default=1024, gt=0)
+    embed_batch_size: int = Field(default=MAX_EMBED_BATCH, gt=0, le=MAX_EMBED_BATCH)
+    upsert_batch_size: int = Field(default=50, gt=0)
+
+    # Plan D9 / C20: each external call (download, embed, upsert, delete) is retried after these
+    # delays, with a per-request timeout.
+    external_retry_delays_seconds: list[float] = Field(default=[1.0, 2.0, 4.0])
+    external_timeout_seconds: float = Field(default=30.0, gt=0)
+    download_timeout_seconds: float = Field(default=60.0, gt=0)
+    max_document_bytes: int = Field(default=MAX_DOCUMENT_BYTES, gt=0)
+
+    # Fetched at setup by scripts.fetch_tokenizer; checked at startup (app.tokenizer).
+    tiktoken_cache_dir: Path = DEFAULT_CACHE_DIR
 
     # SRS-21: ~512-token chunks with 64-token overlap. Counted with tiktoken cl100k_base as an
     # approximation of the embedding model's tokenizer (deviation C24).
@@ -28,6 +61,12 @@ class Settings(BaseSettings):
     def _overlap_smaller_than_chunk(self) -> Self:
         if self.chunk_overlap_tokens >= self.chunk_tokens:
             raise ValueError("chunk_overlap_tokens must be smaller than chunk_tokens")
+        return self
+
+    @model_validator(mode="after")
+    def _service_key_long_enough(self) -> Self:
+        if len(self.ai_service_api_key.get_secret_value().encode()) < MIN_SERVICE_KEY_BYTES:
+            raise ValueError(f"AI_SERVICE_API_KEY must be at least {MIN_SERVICE_KEY_BYTES} bytes")
         return self
 
 

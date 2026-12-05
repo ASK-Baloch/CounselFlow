@@ -19,6 +19,8 @@
     "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
     "test": "npm run build:shared && npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
+    "setup:ai": "cd services/ai && uv run python -m scripts.fetch_tokenizer",
+    "ai:index": "cd services/ai && uv run python -m scripts.create_index",
     "lint:ai": "cd services/ai && uv run ruff check . && uv run ruff format --check .",
     "test:ai": "cd services/ai && uv run python -m pytest",
     "seed:demo": "npm run seed:demo -w @counselflow/gateway",

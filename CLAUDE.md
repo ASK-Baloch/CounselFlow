@@ -134,7 +134,9 @@ npm run typecheck               # builds packages/shared first, then tsc --noEmi
 npm run test                    # Vitest in shared, gateway, web
 npm run build                   # all TS workspaces
 npm run lint:ai                 # ruff check + ruff format --check
+npm run setup:ai                # fetch + checksum the tiktoken vocabulary (required before dev:ai/test:ai; no runtime downloads)
 npm run test:ai                 # pytest
+npm run ai:index                # create the Pinecone index if missing (idempotent; shared environment)
 npm run test:e2e                # Playwright: real web + gateway on an in-memory MongoDB
 npm run seed:demo               # demo workspace + admin; needs SEED_DEMO_PASSWORD (15+ chars) in apps/gateway/.env
 npm run worker                  # build, then run the job worker alone (ADR-009); dev uses dev:worker

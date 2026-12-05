@@ -5,6 +5,8 @@ description = "CounselFlow AI service: ingestion and grounded RAG."
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "fastapi>=0.165.0",
+    "httpx==0.29.0",
+    "pinecone==10.3.0",
     "pydantic-settings==2.16.4",
     "pymupdf==2.2",
     "tiktoken==0.14.0",
@@ -13,7 +15,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
