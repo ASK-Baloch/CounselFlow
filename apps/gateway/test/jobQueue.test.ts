@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DocumentService } from '../src/documents/documentService.js';
+import { IngestionService } from '../src/documents/ingestionService.js';
 import { createJobHandlers } from '../src/jobs/handlers.js';
 import { MongoJobQueue, backoffSeconds, type ClaimedJob } from '../src/jobs/jobQueue.js';
 import { JobWorker, type JobHandlers } from '../src/jobs/jobWorker.js';
@@ -198,7 +199,12 @@ describe('expire-upload job (C15)', () => {
       documentId,
       runAfter: new Date(clock.now().getTime() + 3600_000),
     });
-    const w = new JobWorker(queue, createJobHandlers(service), WORKER_CONFIG, logger);
+    const unusedAi = {
+      ingest: () => Promise.reject(new Error('not used')),
+      deleteVectors: () => Promise.reject(new Error('not used')),
+    };
+    const ingestion = new IngestionService(storage, unusedAi, { fileUrlTtlSeconds: 300 }, logger);
+    const w = new JobWorker(queue, createJobHandlers(service, ingestion), WORKER_CONFIG, logger);
 
     expect(await w.runOnce()).toBe(false);
     clock.advanceSeconds(3600);

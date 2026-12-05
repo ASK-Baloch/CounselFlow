@@ -4,7 +4,11 @@
  */
 import { loadEnv } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './db/connection.js';
-import { createDocumentService } from './documents/createDocumentService.js';
+import {
+  createDocumentService,
+  createDocumentStorage,
+  createIngestionService,
+} from './documents/createDocumentService.js';
 import { createJobHandlers } from './jobs/handlers.js';
 import { MongoJobQueue } from './jobs/jobQueue.js';
 import { JobWorker } from './jobs/jobWorker.js';
@@ -26,9 +30,13 @@ async function main(): Promise<void> {
     },
     now,
   );
+  const storage = createDocumentStorage(env);
   const worker = new JobWorker(
     queue,
-    createJobHandlers(createDocumentService(env, logger, now)),
+    createJobHandlers(
+      createDocumentService(env, logger, now, storage),
+      createIngestionService(env, storage, logger),
+    ),
     {
       pollIntervalMs: env.JOB_POLL_INTERVAL_MS,
       heartbeatIntervalMs: env.JOB_HEARTBEAT_SECONDS * 1000,

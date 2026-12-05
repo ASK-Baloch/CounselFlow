@@ -39,6 +39,10 @@ const JOB_POLL_INTERVAL_MS = 2000;
 const JOB_BACKOFF_BASE_SECONDS = 30;
 const JOB_BACKOFF_MAX_SECONDS = 10 * 60;
 
+// Plan D9: an ingest request streams for the whole pipeline; other AI calls are short.
+const AI_INGEST_TIMEOUT_SECONDS = 15 * 60;
+const AI_REQUEST_TIMEOUT_SECONDS = 30;
+
 const atLeastBytes = (min: number) => (s: string) => Buffer.byteLength(s, 'utf8') >= min;
 
 const envSchema = z
@@ -120,6 +124,16 @@ const envSchema = z
     AI_SERVICE_API_KEY: z.string().refine(atLeastBytes(MIN_SERVICE_KEY_BYTES), {
       message: `must be at least ${MIN_SERVICE_KEY_BYTES} bytes`,
     }),
+    AI_INGEST_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(AI_INGEST_TIMEOUT_SECONDS),
+    AI_REQUEST_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(AI_REQUEST_TIMEOUT_SECONDS),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.MAIL_TRANSPORT === 'file') {

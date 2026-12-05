@@ -145,7 +145,7 @@ npm run r2:cors                 # set the R2 bucket CORS policy; needs an admin-
 
 CI (`.github/workflows/ci.yml`) runs the same checks on every push and PR to `develop` and `main`: Node (lint, typecheck, test, build), E2E (Playwright), AI service (ruff, pytest) and Secret scan (gitleaks).
 
-**Local setup.** Copy `apps/gateway/.env.example` → `apps/gateway/.env` and `apps/web/.env.example` → `apps/web/.env.local` (`GATEWAY_URL=http://localhost:5000`). `GATEWAY_URL` is read when the web server starts (rewrites), so restart `npm run dev` after changing it.
+**Local setup.** Run `npm run setup:ai` once (the AI service refuses to start without the tokenizer file). Copy `apps/gateway/.env.example` → `apps/gateway/.env` and `apps/web/.env.example` → `apps/web/.env.local` (`GATEWAY_URL=http://localhost:5000`). `GATEWAY_URL` is read when the web server starts (rewrites), so restart `npm run dev` after changing it.
 
 **Vercel.** The project's Root Directory is `apps/web`; Vercel runs `npm install` inside that workspace, which installs only `apps/web`'s own dependency tree. Anything the web build needs (e.g. `typescript`, `@types/node`) must be declared in `apps/web/package.json`, not only at the root. `GATEWAY_URL` must be set in Vercel at build time; without it every `/api` call returns 503. Check the Vercel status on each `develop` push, not only GitHub CI.
 

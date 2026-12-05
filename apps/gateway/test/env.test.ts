@@ -45,6 +45,8 @@ describe('loadEnv', () => {
       JOB_POLL_INTERVAL_MS: 2000,
       JOB_BACKOFF_BASE_SECONDS: 30,
       JOB_BACKOFF_MAX_SECONDS: 600,
+      AI_INGEST_TIMEOUT_SECONDS: 900,
+      AI_REQUEST_TIMEOUT_SECONDS: 30,
     });
   });
 
