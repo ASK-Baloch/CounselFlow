@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     external_timeout_seconds: float = Field(default=30.0, gt=0)
     download_timeout_seconds: float = Field(default=60.0, gt=0)
     max_document_bytes: int = Field(default=MAX_DOCUMENT_BYTES, gt=0)
+    # Where downloads are written while they are parsed (always removed); None: system temp.
+    ingest_temp_dir: Path | None = None
 
     # Fetched at setup by scripts.fetch_tokenizer; checked at startup (app.tokenizer).
     tiktoken_cache_dir: Path = DEFAULT_CACHE_DIR

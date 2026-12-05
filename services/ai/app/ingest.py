@@ -6,18 +6,23 @@ never leave stale chunks (C20, C22); a run that fails after writing vectors remo
 """
 
 import logging
+import os
 import re
+import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Annotated, Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 from pydantic.alias_generators import to_camel
+from starlette.concurrency import run_in_threadpool
 
 from app.ingestion.chunking import chunk_pages
 from app.ingestion.cleaning import clean_pages
 from app.ingestion.errors import IngestionError
 from app.ingestion.extraction import extract_pages_async
+from app.ingestion.models import CleanPage
 from app.retry import with_retries
 from app.settings import Settings
 from app.vectors import VectorStore, is_transient
@@ -76,7 +81,8 @@ class ErrorEvent(CamelModel):
 
 
 Event = ProgressEvent | DoneEvent | ErrorEvent
-Downloader = Callable[[str], Awaitable[bytes]]
+# Writes the file at the URL to the given path.
+Downloader = Callable[[str, Path], Awaitable[None]]
 
 
 class _DownloadError(Exception):
@@ -90,8 +96,8 @@ class _TooLargeError(Exception):
 def http_downloader(
     settings: Settings, transport: httpx.AsyncBaseTransport | None = None
 ) -> Downloader:
-    async def download(url: str) -> bytes:
-        async def once() -> bytes:
+    async def download(url: str, destination: Path) -> None:
+        async def once() -> None:
             async with (
                 httpx.AsyncClient(
                     timeout=settings.download_timeout_seconds, transport=transport
@@ -102,12 +108,14 @@ def http_downloader(
                     raise httpx.TransportError(f"download returned {response.status_code}")
                 if response.status_code != 200:
                     raise _DownloadError(f"download returned {response.status_code}")
-                data = bytearray()
-                async for part in response.aiter_bytes():
-                    data.extend(part)
-                    if len(data) > settings.max_document_bytes:
-                        raise _TooLargeError
-                return bytes(data)
+                # Streamed to disk, never held in memory whole; each attempt starts the file over.
+                received = 0
+                with destination.open("wb") as file:
+                    async for part in response.aiter_bytes():
+                        received += len(part)
+                        if received > settings.max_document_bytes:
+                            raise _TooLargeError
+                        await run_in_threadpool(file.write, part)
 
         return await with_retries(
             once,
@@ -132,11 +140,11 @@ async def run_ingest(
     try:
         await store.delete_document(namespace, document_id)
         yield ProgressEvent(stage="extracting")
-        pdf = await download(str(request.file_url))
-        pages = clean_pages(await extract_pages_async(pdf), settings)
+        pages = await _download_and_extract(str(request.file_url), settings, download)
 
         yield ProgressEvent(stage="chunking", page_count=len(pages))
-        chunks = chunk_pages(pages, settings)
+        # CPU-bound (tokenising): off the event loop.
+        chunks = await run_in_threadpool(chunk_pages, pages, settings)
 
         yield ProgressEvent(stage="embedding", chunk_count=len(chunks))
         embeddings = await store.embed_passages([c.text for c in chunks])
@@ -176,6 +184,25 @@ async def run_ingest(
         if wrote_vectors:
             await _discard_partial(store, namespace, document_id)
         yield ErrorEvent(code="INDEXING_FAILED", message=INDEXING_FAILED_MESSAGE, retryable=True)
+
+
+async def _download_and_extract(
+    url: str, settings: Settings, download: Downloader
+) -> list[CleanPage]:
+    """Downloads to a temp file that PyMuPDF opens from disk; the file is always removed."""
+    path = Path(await run_in_threadpool(_new_temp_file, settings.ingest_temp_dir))
+    try:
+        await download(url, path)
+        raw = await extract_pages_async(path)
+        return await run_in_threadpool(clean_pages, raw, settings)
+    finally:
+        await run_in_threadpool(path.unlink, missing_ok=True)
+
+
+def _new_temp_file(directory: Path | None) -> str:
+    descriptor, name = tempfile.mkstemp(prefix="ingest-", suffix=".pdf", dir=directory)
+    os.close(descriptor)
+    return name
 
 
 async def _discard_partial(store: VectorStore, namespace: str, document_id: str) -> None:

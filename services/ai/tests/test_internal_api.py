@@ -69,9 +69,9 @@ def pdf_with(texts: list[str]) -> bytes:
 
 
 def downloader_of(data: bytes) -> Downloader:
-    async def download(url: str) -> bytes:
+    async def download(url: str, destination: Path) -> None:
         assert url == FILE_URL
-        return data
+        destination.write_bytes(data)  # noqa: ASYNC240 (test fake, tiny file)
 
     return download
 
@@ -160,8 +160,8 @@ def mock_downloader(statuses: list[int], body: bytes = b"", **settings: object) 
     return http_downloader(make_settings(**settings), httpx.MockTransport(handler))
 
 
-def ingest_with(download: Downloader) -> dict[str, Any]:
-    with client_for(FakeStore(), download) as client:
+def ingest_with(download: Downloader, **settings: object) -> dict[str, Any]:
+    with client_for(FakeStore(), download, **settings) as client:
         return events(client.post("/internal/ingest", json=BODY, headers=KEY))[-1]
 
 
@@ -179,6 +179,32 @@ def test_download_failure_is_retryable() -> None:
 def test_download_over_the_size_limit_is_rejected() -> None:
     last = ingest_with(mock_downloader([200], b"%PDF-" + b"x" * 100, max_document_bytes=50))
     assert (last["code"], last["retryable"]) == ("FILE_TOO_LARGE", False)
+
+
+@pytest.mark.parametrize(
+    ("download", "outcome"),
+    [
+        (downloader_of(pdf_with(["Text."])), "done"),
+        (downloader_of(pdf_with(["", ""])), "NO_TEXT"),
+        (downloader_of(b"%PDF-1.7 truncated"), "UNREADABLE_PDF"),
+        (mock_downloader([200], b"%PDF-" + b"x" * 100, max_document_bytes=50), "FILE_TOO_LARGE"),
+    ],
+)
+def test_download_goes_to_a_temp_file_that_is_always_removed(
+    tmp_path: Path, download: Downloader, outcome: str
+) -> None:
+    seen: list[Path] = []
+
+    async def spy(url: str, destination: Path) -> None:
+        # The PDF is written to disk inside the configured temp directory, not kept in memory.
+        seen.append(destination)
+        assert destination.parent == tmp_path
+        await download(url, destination)
+
+    last = ingest_with(spy, ingest_temp_dir=tmp_path)
+    assert last.get("code", last["type"]) == outcome
+    assert len(seen) == 1
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("headers", [{}, {"X-Service-Key": "wrong-key"}])
