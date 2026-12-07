@@ -22,11 +22,10 @@ export function PDFCanvasPage({
       const viewport = page.getViewport({ scale });
       const canvas = ref.current;
       if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
       canvas.width = viewport.width;
       canvas.height = viewport.height;
-      task = page.render({ canvasContext: ctx, viewport });
+      // pdfjs-dist 5+: pass the canvas; `canvasContext` is kept only for backwards compatibility.
+      task = page.render({ canvas, viewport });
       await task.promise;
     })().catch(() => {});
     return () => {

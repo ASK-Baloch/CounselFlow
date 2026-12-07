@@ -14,7 +14,7 @@ The FYP-2 build roadmap is maintained by the project owner. This file records it
 
 - **Workspace-scope plugin on every tenant collection from day one.** Apply `workspaceScopedPlugin` (`apps/gateway/src/db/workspaceScopedPlugin.ts`) to `documents`, `risk_flags`, `conversations`, `messages` and `audit_logs` in the same commit that creates each model, so any query without `workspaceId` throws (SRS §3.4). Add each collection to the index-registry and cross-workspace tests at the same time. Decided 2026-12-01.
 
-- **Upgrade pdfjs-dist from 4.x to the current major with the viewer rework.** Dependabot PR #10 (4.10.38 → 6.5.438) failed the type check: `PDFCanvasPage.tsx` passes `canvasContext` to `page.render()`, which the newer API replaced. Update the render call and the copied worker (`apps/web/scripts/setup-pdf-worker.mjs`) together, and verify the viewer with a real PDF. Major updates are ignored in `.github/dependabot.yml` until then. Decided 2026-12-02.
+- **Upgrade pdfjs-dist from 4.x to the current major with the viewer rework.** Dependabot PR #10 (4.10.38 → 6.5.438) failed the type check: `PDFCanvasPage.tsx` passes `canvasContext` to `page.render()`, which the newer API replaced. Update the render call and the copied worker (`apps/web/scripts/setup-pdf-worker.mjs`) together, and verify the viewer with a real PDF. Major updates are ignored in `.github/dependabot.yml` until then. Decided 2026-12-02. **Done in Phase 3 slice 3a (2026-12-07):** pinned to 6.5.438 (above the CVE-2026-16633 fix in 6.2.108), render call uses `canvas`, worker copy updated, Dependabot ignore removed.
 
 ## Phase 6: administration
 

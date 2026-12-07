@@ -41,9 +41,10 @@ export function PDFReviewStudio({
         onPageCountChange?.(document.numPages);
       })
       .catch((reason) => {
+        // The cleanup below destroys an unfinished load ("Loading aborted"); that is not a failure.
+        if (!active) return;
         console.error('[PDF Engine Error]', reason);
-        if (active)
-          setError('Failed to load this PDF. Make sure it is a valid, non-password-protected PDF.');
+        setError('Failed to load this PDF. Make sure it is a valid, non-password-protected PDF.');
       });
 
     return () => {
