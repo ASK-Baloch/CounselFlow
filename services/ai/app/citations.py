@@ -119,6 +119,8 @@ class ValidCitation:
 class DroppedCitation:
     marker: int | None
     reason: DropReason
+    # The model's quote, kept only for eval diagnostics (never logged).
+    quote: str | None = None
 
 
 def parse_citation_block(block: str | None) -> tuple[list[RawCitation], list[DroppedCitation]]:
@@ -156,15 +158,15 @@ def validate_citations(
     seen: set[tuple[int, str]] = set()
     for citation in raw:
         if not 1 <= citation.n <= len(chunks):
-            dropped.append(DroppedCitation(citation.n, "unknown_marker"))
+            dropped.append(DroppedCitation(citation.n, "unknown_marker", citation.quote))
             continue
         quote = normalise(citation.quote)
         if not quote:
-            dropped.append(DroppedCitation(citation.n, "empty_quote"))
+            dropped.append(DroppedCitation(citation.n, "empty_quote", citation.quote))
             continue
         chunk = chunks[citation.n - 1]
         if quote not in normalise(chunk.text):
-            dropped.append(DroppedCitation(citation.n, "quote_not_found"))
+            dropped.append(DroppedCitation(citation.n, "quote_not_found", citation.quote))
             continue
         if (citation.n, quote) in seen:
             continue

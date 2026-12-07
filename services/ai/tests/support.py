@@ -12,6 +12,8 @@ def make_settings(**overrides: object) -> Settings:
         "pinecone_index": "test-index",
         "groq_api_key": "test-groq-key",  # gitleaks:allow
         "groq_model": "test-model",
+        # Tests pin the gate so they do not depend on the calibrated default (ADR-005).
+        "similarity_threshold": 0.75,
         # Retries without waiting.
         "external_retry_delays_seconds": [0.0, 0.0, 0.0],
         "chat_retry_delays_seconds": [0.0, 0.0],

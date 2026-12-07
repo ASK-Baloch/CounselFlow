@@ -37,3 +37,16 @@ Approved with the Phase 3 plan (`docs/plans/phase-3-plan.md` §5). The calibrate
   - **Retrieval:** hit@1, hit@5, MRR, and the top-1 score distributions.
   - **End to end at the chosen value:** answer accuracy (owner-graded key facts), citation validity, cited-page accuracy, `ungrounded_answer` rate, quote-highlight hit rate, latency (first SSE event, first content token, full response), and tokens per question (input, reasoning, output).
 - **Deviation.** If the chosen value differs from 0.75 (UC-07 step 5, SD 03), it is recorded as a deviation with these numbers.
+
+## Result (2026-12-08): 0.35
+
+Run on Atlas, R2, Pinecone and Groq against the 5 eval contracts (367 chunks), ingested through the gateway. Full report: `services/ai/eval/results/phase3-2026-12-08.md`.
+
+- **Chosen value: 0.35** (`SIMILARITY_THRESHOLD`, now the default). Recorded as deviation C28.
+  - Calibration half: 21/23 in-scope questions pass; 7/8 out-of-scope are refused at the gate.
+  - Held-out half: 19/22 in-scope pass; 5/7 out-of-scope refused.
+- **Why not 0.75:** no in-scope question reaches it. In-scope top-1 scores run from 0.277 to 0.657 (median 0.447). Out-of-scope ones run from 0.037 to 0.436 (median 0.243).
+- **Overlap:** the two ranges overlap, so the gate alone cannot separate them. End to end, all 15 out-of-scope questions ended in the fallback: 12 at the gate and 3 by the model's exact-fallback reply (ADR-011).
+- **Retrieval (in scope):**
+  - Calibration: hit@1 16/23, hit@5 20/23, MRR 0.76.
+  - Held-out: hit@1 15/22, hit@5 21/22, MRR 0.79.

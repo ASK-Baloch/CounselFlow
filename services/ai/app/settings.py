@@ -54,9 +54,10 @@ class Settings(BaseSettings):
     tokenizer_encoding: str = "cl100k_base"
 
     # SRS-26 / UC-07 step 5: the top 5 chunks, kept only at or above the similarity threshold.
-    # The threshold starts at 0.75 and is calibrated on the eval set (ADR-005).
+    # 0.35 is calibrated on the eval set for llama-text-embed-v2 (ADR-005 amendment, deviation C28);
+    # the SRS's 0.75 rejected every in-scope eval question.
     retrieval_top_k: int = Field(default=5, gt=0)
-    similarity_threshold: float = Field(default=0.75, ge=-1, le=1)
+    similarity_threshold: float = Field(default=0.35, ge=-1, le=1)
 
     # ADR-012: Groq generation. The model ID always comes from the environment (no default).
     groq_api_key: SecretStr

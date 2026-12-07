@@ -1,0 +1,40 @@
+{
+  "note": "Public SEC EDGAR exhibits used for the Phase 3 eval (plan §5, D14). The PDFs are never committed; they are kept in E:\\documents\\CounselFlow\\eval-contracts\\. Source URLs are the ones printed in each PDF's footer.",
+  "contracts": [
+    {
+      "id": "c01",
+      "file": "01_employment_agreement_albany.pdf",
+      "title": "Employment Agreement, Albany International Corp. and Olivier Jarrault (2018)",
+      "pages": 15,
+      "sourceUrl": "https://www.sec.gov/Archives/edgar/data/819793/000089109218004221/e78842ex10u.htm"
+    },
+    {
+      "id": "c02",
+      "file": "02_ip_license_worldwide.pdf",
+      "title": "Exclusive License Agreement, The Kaufmann Anti-Aging Institute, LLC and Worldwide Strategies Incorporated (2021)",
+      "pages": 16,
+      "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1342792/000168316821002625/worldwide_ex10.htm"
+    },
+    {
+      "id": "c03",
+      "file": "03_commercial_lease.pdf",
+      "title": "Lease Agreement, 101 Redwood Shores LLC and Zuora, Inc. (2019)",
+      "pages": 84,
+      "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1423774/000142377419000008/exhibit101leaseagreement.htm"
+    },
+    {
+      "id": "c04",
+      "file": "04_manufacturing_supply.pdf",
+      "title": "Manufacturing Services and Product Supply Agreement, Benchmark Electronics, Inc. and Stratus (2002)",
+      "pages": 27,
+      "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1272249/000119312504021425/dex10l.htm"
+    },
+    {
+      "id": "c05",
+      "file": "05_master_services_sabre_dxc.pdf",
+      "title": "Amended and Restated Master Services Agreement, Sabre GLBL Inc. and DXC Technology Services LLC (2020)",
+      "pages": 176,
+      "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1597033/000159703321000022/exhibit10103masterservices.htm"
+    }
+  ]
+}

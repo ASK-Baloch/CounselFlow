@@ -52,6 +52,9 @@ class ChatRequest(CamelModel):
     document_id: ObjectIdStr
     question: Question
     history: list[HistoryTurn] = Field(default_factory=list, max_length=MAX_HISTORY_MESSAGES)
+    # Eval only (owner decision 2026-12-08): return each dropped citation's quote in done. The
+    # gateway never sets it, and quotes are never logged.
+    include_diagnostics: bool = False
 
 
 class RetrievalEvent(CamelModel):
@@ -79,6 +82,7 @@ class CitationOut(CamelModel):
 class DroppedOut(CamelModel):
     marker: int | None
     reason: str
+    quote: str | None = None
 
 
 class ChatUsage(CamelModel):
@@ -264,7 +268,14 @@ async def run_chat(
             )
             for c in citations
         ],
-        dropped=[DroppedOut(marker=d.marker, reason=d.reason) for d in dropped],
+        dropped=[
+            DroppedOut(
+                marker=d.marker,
+                reason=d.reason,
+                quote=d.quote if body.include_diagnostics else None,
+            )
+            for d in dropped
+        ],
         llm_called=True,
         usage=ChatUsage(
             query_tokens=retrieval.query_tokens,

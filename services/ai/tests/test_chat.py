@@ -514,7 +514,25 @@ def test_an_answer_whose_citations_all_fail_is_replaced_by_the_fallback() -> Non
         ANSWER_NOT_FOUND_MESSAGE,
         [],
     )
-    assert done["dropped"] == [{"marker": 1, "reason": "quote_not_found"}]
+    # Without diagnostics the model's quote is not returned.
+    assert done["dropped"] == [{"marker": 1, "reason": "quote_not_found", "quote": None}]
+
+
+def test_eval_diagnostics_return_the_dropped_quote_but_never_log_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = ChatStore([stored_match(TERMINATION, 0, 0.9)])
+    model = ScriptedModel(
+        [
+            "It renews automatically [1].",
+            f"\n{SENTINEL}\n" + json.dumps([{"n": 1, "quote": "renews automatically"}]),
+        ]
+    )
+    _, events = post_chat(store, model, includeDiagnostics=True)
+    assert events[-1]["dropped"] == [
+        {"marker": 1, "reason": "quote_not_found", "quote": "renews automatically"}
+    ]
+    assert "renews automatically" not in caplog.text
 
 
 def test_history_reaches_the_model_as_turns_before_the_question() -> None:

@@ -292,3 +292,32 @@ Each slice: tests green locally, pushed to `develop`, CI confirmed on its SHA, a
 | The `groq` SDK's maintenance and its streaming types for 1.7.0                                      | 3e                                       |
 | The pdfjs-dist 6.x render and text-layer APIs                                                       | 3a and 3h, against the installed `.d.ts` |
 | Whether Render (or another host) streams SSE without buffering                                      | 3j                                       |
+
+## 10. Results: slice 3i eval (2026-12-08)
+
+Full aggregate report: `services/ai/eval/results/phase3-2026-12-08.md`. Raw answers and model quotes stay in `services/ai/eval/out/` and are not committed.
+
+- **Run:** 5 contracts (367 chunks) ingested through the gateway into a `@test.counselflow.local` workspace on Atlas, R2, Pinecone and Groq. 60 questions, answered through `/internal/chat` at threshold 0.35, using 112,873 Groq tokens over 43 LLM calls (mean 2,625).
+- **Threshold:** 0.35 from the calibration half (ADR-005 result, deviation C28). 0.75 refuses every in-scope question.
+- **In-scope answer rate:** calibration 18/23, held-out 13/22, all 31/45. The 14 fallbacks break down as:
+  - 6 at the gate (top scores 0.28–0.35);
+  - 5 where the model said the context does not answer;
+  - 3 answers whose citations all failed validation (the "who are the parties" questions).
+- **Out-of-scope fallback correct:** 15/15. 12 were stopped at the gate with no LLM call; 3 by the model's reply.
+- **Citations:**
+  - Page hit (answered in scope): 27/31.
+  - Model citations kept: 37/45. All 8 drops were `quote_not_found`, 6 of them because the model joined separate passages with "…".
+  - Kept quotes found on the pdf.js text layer: 37/37.
+- **Markers:** inline `[n]` markers appeared in 11/31 answered replies. The source chips carry the citations regardless (decision 2026-12-08).
+- **Follow-ups answered:** 2/5. Retrieval embeds only the current question (D10).
+- **Latency at the AI service, measured from this machine** (Render in Virginia is measured in 3j):
+
+  |                      | p50    | p95    |
+  | -------------------- | ------ | ------ |
+  | First content token  | 1.74 s | 5.27 s |
+  | Full answer          | 2.04 s | 5.92 s |
+  | Fallback without LLM | 1.28 s | 3.87 s |
+
+  The 82.7 s maximum was Pinecone failing three times on the query embedding (connection errors, then a 30 s timeout) before it succeeded.
+
+- **Tokens per LLM question:** mean 2,462 input, 36 reasoning, 127 output.

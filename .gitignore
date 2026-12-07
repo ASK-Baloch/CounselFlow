@@ -36,3 +36,6 @@ playwright-report/
 
 # tiktoken vocabulary, fetched at setup by services/ai scripts.fetch_tokenizer
 .tiktoken-cache/
+
+# Phase 3 eval raw outputs: contain contract text (plan D14)
+services/ai/eval/out/
