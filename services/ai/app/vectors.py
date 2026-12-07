@@ -5,12 +5,12 @@ One schema-based index whose only declared field is the dense `embedding`; `docu
 is its own namespace (SRS §3.4), so every call takes the namespace explicitly.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
 import httpx
-from pinecone import AsyncPinecone, RetryConfig
+from pinecone import AsyncPinecone, DenseVectorQuery, RetryConfig
 from pinecone.errors import (
     NotFoundError,
     PineconeConnectionError,
@@ -24,6 +24,8 @@ from app.retry import with_retries
 from app.settings import Settings
 
 EMBEDDING_FIELD = "embedding"
+# The metadata a chat answer needs from each match (ADR-011).
+SEARCH_FIELDS = ("documentId", "chunkIndex", "pageStart", "pageEnd", "text")
 T = TypeVar("T")
 _TRANSIENT = (
     RateLimitError,
@@ -49,8 +51,28 @@ class Embeddings:
     request_tokens: list[int]
 
 
+@dataclass(frozen=True)
+class QueryEmbedding:
+    vector: list[float]
+    tokens: int
+
+
+@dataclass(frozen=True)
+class SearchMatch:
+    """One raw match: the score and the requested fields exactly as Pinecone returned them."""
+
+    score: float
+    fields: Mapping[str, Any]
+
+
 class VectorStore(Protocol):
     async def embed_passages(self, texts: Sequence[str]) -> Embeddings: ...
+
+    async def embed_query(self, text: str) -> QueryEmbedding: ...
+
+    async def search_document(
+        self, namespace: str, document_id: str, vector: Sequence[float], top_k: int
+    ) -> list[SearchMatch]: ...
 
     async def upsert_chunks(
         self,
@@ -119,6 +141,57 @@ class PineconeVectorStore:
                 f"Pinecone returned {len(vectors)} embeddings for {len(texts)} texts"
             )
         return Embeddings(vectors=vectors, request_tokens=request_tokens)
+
+    async def embed_query(self, text: str) -> QueryEmbedding:
+        """SRS-26 / CLAUDE.md §8: the question uses the ingestion model with input_type=query."""
+
+        async def call() -> Any:
+            return await self._client.inference.embed(
+                model=self._settings.embed_model,
+                inputs=[text],
+                parameters={
+                    "input_type": "query",
+                    "truncate": "NONE",
+                    "dimension": self._settings.embed_dimension,
+                },
+            )
+
+        result = await self._retry("embed_query", call)
+        if len(result.data) != 1:
+            raise RuntimeError(f"Pinecone returned {len(result.data)} embeddings for 1 query")
+        return QueryEmbedding(
+            vector=list(result.data[0].values), tokens=int(result.usage.total_tokens)
+        )
+
+    async def search_document(
+        self, namespace: str, document_id: str, vector: Sequence[float], top_k: int
+    ) -> list[SearchMatch]:
+        """SRS-26: the top-k chunks of one document, searched in its workspace's namespace."""
+        documents = await self._documents()
+
+        async def call() -> Any:
+            try:
+                return await documents.search(
+                    namespace=namespace,
+                    score_by=[DenseVectorQuery(field=EMBEDDING_FIELD, values=list(vector))],
+                    top_k=top_k,
+                    include_fields=list(SEARCH_FIELDS),
+                    filter={"documentId": {"$eq": document_id}},
+                )
+            except NotFoundError:
+                # No namespace yet: the workspace has nothing indexed, so nothing can match.
+                return None
+
+        response = await self._retry("search", call)
+        if response is None:
+            return []
+        return [
+            SearchMatch(
+                score=float(match.score) if match.score is not None else float("-inf"),
+                fields={name: match.get(name) for name in SEARCH_FIELDS},
+            )
+            for match in response.matches
+        ]
 
     async def upsert_chunks(
         self,

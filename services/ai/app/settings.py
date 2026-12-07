@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     chunk_overlap_tokens: int = Field(default=64, ge=0)
     tokenizer_encoding: str = "cl100k_base"
 
+    # SRS-26 / UC-07 step 5: the top 5 chunks, kept only at or above the similarity threshold.
+    # The threshold starts at 0.75 and is calibrated on the eval set (ADR-005).
+    retrieval_top_k: int = Field(default=5, gt=0)
+    similarity_threshold: float = Field(default=0.75, ge=-1, le=1)
+
     # SRS-20 header/footer removal: blocks in the top/bottom band of a page whose text repeats on
     # at least this share of pages (and at least `min_repeat_pages` pages).
     header_footer_band: float = Field(default=0.08, gt=0, lt=0.5)
