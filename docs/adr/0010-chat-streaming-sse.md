@@ -1,0 +1,43 @@
+# ADR-010: Chat streaming over Server-Sent Events through the `/api` proxy
+
+- **Status:** Accepted
+- **Date:** 2026-12-07
+- **Deviation:** C26 (SRS §4.4 lists HTTPS / WSS with WebSocket frames between client and gateway)
+
+## Context
+
+SRS-28 requires the answer to be streamed to the chat as it is generated, and SD 03 (Figure 3.11) shows tokens flowing from Groq through the AI service and gateway to the UI. SRS §4.4 names WSS for the client–gateway path.
+
+The browser reaches the gateway only through the Next.js rewrite `/api/:path*` (ADR-007 decision 1), so the auth cookies stay first-party. On Vercel that rewrite is an external rewrite. The stream only flows one way: the server sends answer tokens. The question is a single POST.
+
+Vercel's limits page, "Proxied request timeout" (https://vercel.com/docs/limits), says:
+
+> "The amount of time (in seconds) that a proxied request (`rewrites` or `routes` with an external destination) is allowed to process an HTTP request. The maximum timeout is 120 seconds (2 minutes). If the external server does not reply until the maximum timeout is reached, an error with the message `ROUTER_EXTERNAL_TARGET_ERROR` will be returned."
+
+Vercel's rewrites page (https://vercel.com/docs/rewrites, "Caching rewrites to external origins") says:
+
+> "Vercel honors `cache-control`, `CDN-Cache-Control`, and `Vercel-CDN-Cache-Control` headers from upstream servers on external rewrites."
+
+That behaviour is on by default for projects created on or after 6 April 2026. Neither page says whether external rewrites stream or buffer a response, or whether there is a limit after the first byte (checked 2026-12-07).
+
+## Decision
+
+1. **Browser → gateway.** The browser POSTs `/api/v1/conversations/{id}/messages`, reads `text/event-stream` with `fetch` and a stream reader, and keeps using the in-memory bearer token. `EventSource` is not used: it cannot POST or send an `Authorization` header.
+2. **Gateway → AI service.** The AI service streams NDJSON events to the gateway (`POST /internal/chat`, `X-Service-Key`), the same pattern as `/internal/ingest`. The gateway re-emits them as SSE events.
+3. **First byte.** The gateway sends the headers and a `ready` event as soon as the request is validated and authorised, before retrieval or generation starts. This keeps the time to first byte well under Vercel's 120 s.
+4. **Headers.** The response carries `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-store, no-transform` and `X-Accel-Buffering: no`. No compression is applied to the stream.
+5. **Heartbeat and cap.** An SSE comment line is sent every `CHAT_HEARTBEAT_SECONDS` (default 15). The whole stream is capped at `CHAT_STREAM_MAX_SECONDS` (default 60) and then ends with an `error` event. The defaults are config, not literals.
+6. **Disconnects.** When the client disconnects, the gateway aborts the AI-service request, the AI service aborts the Groq call, and nothing is saved.
+7. **Verification.** Whether Vercel buffers the proxied stream is verified on the Phase 3 test deployment (plan §7). That deployment runs the gateway and AI service on Render's free tier and the web app on Vercel. If the stream is buffered or cached, a Next.js Route Handler streaming proxy replaces the rewrite for this one path (plan D18). It keeps first-party cookies.
+
+## Alternatives considered
+
+- **WebSockets (as SRS §4.4 states).** The stream only flows one way, so a socket adds a connection protocol, its own auth handshake, reconnection logic and a separate path past the `/api` rewrite, for no benefit here. Vercel rewrites are documented for HTTP requests. Nothing in the docs covers WebSocket upgrades through an external rewrite.
+- **Calling the gateway directly from the browser for this endpoint.** This breaks ADR-007 decision 1 (first-party cookies, a single origin) and needs CORS with credentials.
+- **Long polling.** It adds latency per token batch and fails SRS-28's real-time display.
+
+## Consequences
+
+- One protocol (HTTPS) carries every client–gateway call, including the stream. Recorded as deviation C26.
+- The 120 s proxied-request limit applies to the first byte, which the immediate `ready` event meets. Behaviour after the first byte is not documented. The plan §7 test measures it.
+- The SSE event schema is part of the API contract (`docs/openapi.yaml`) and of `packages/shared`.

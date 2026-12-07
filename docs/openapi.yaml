@@ -3,10 +3,11 @@ info:
   title: CounselFlow Gateway API
   version: 0.1.0
   description: |
-    Public API of the CounselFlow gateway. Phase 1 so far: health, registration, login,
-    token refresh, logout and password reset (UC-01 to UC-04), the current user and workspace,
-    and role changes (SRS-07). Decisions are recorded in ADR-007 and
-    docs/deviations.md. All errors use the shape in `ErrorResponse`.
+    Public API of the CounselFlow gateway: health, registration, login, token refresh, logout
+    and password reset (UC-01 to UC-04), the current user and workspace, role changes (SRS-07),
+    documents (UC-05, UC-06) and, from Phase 3, grounded chat (UC-07; ADR-010, ADR-011; the
+    chat endpoints are the agreed contract and are implemented in slices 3c–3f). Decisions are
+    recorded in docs/adr and docs/deviations.md. All errors use the shape in `ErrorResponse`.
 servers:
   - url: http://localhost:5000
     description: Local development
@@ -15,6 +16,8 @@ tags:
   - name: Auth
   - name: Workspaces
   - name: Users
+  - name: Documents
+  - name: Chat
 paths:
   /health:
     get:
@@ -491,6 +494,100 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/DocumentNotFound' }
 
+  /api/v1/documents/{id}/conversations:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Chat]
+      summary: The caller's conversations about one document (SRS-31)
+      description: |
+        Conversations are private to the user who started them (plan D8). Newest first
+        (`updatedAt` descending), at most 50.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The caller's conversations for this document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListConversationsResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/DocumentNotFound' }
+    post:
+      tags: [Chat]
+      summary: Start a conversation about a Ready document (UC-07)
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: The new, empty conversation (its title is set from the first question)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/DocumentNotFound' }
+        '409': { $ref: '#/components/responses/DocumentNotReady' }
+
+  /api/v1/conversations/{id}/messages:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Chat]
+      summary: The messages of one of the caller's conversations, oldest first (SRS-31)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Every message of the conversation, oldest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListMessagesResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/ConversationNotFound' }
+    post:
+      tags: [Chat]
+      summary: Ask a question and stream the grounded answer (UC-07; ADR-010, ADR-011)
+      description: |
+        Validation, authorisation and limits are checked first and fail with a JSON error.
+        After that the response is `text/event-stream` (`Cache-Control: no-cache, no-store,
+        no-transform`). Events, each a `data:` line of JSON (`ChatStreamEvent`):
+
+        - `ready`: sent immediately, before retrieval (Vercel's 120 s proxied-request limit).
+        - `token`: a piece of answer text, possibly containing `[n]` citation markers.
+        - `done`: the saved user and assistant messages. The assistant message's `textContent` is
+          canonical and replaces the streamed text: markers of dropped citations are removed, and
+          an answer left without a valid citation becomes the UC-07 fallback (`status: fallback`).
+        - `error`: generation failed. Nothing is saved (UC-07 alt 2). `SERVICE_UNAVAILABLE`
+          carries "AI service temporarily unavailable. Please try again shortly." and, on a Groq
+          rate limit, `retryAfterSeconds`.
+
+        A comment line (`: ping`) is sent every 15 s, and a stream ends with `error` after 60 s
+        (both configurable). If no chunk clears the similarity threshold, no LLM call is made:
+        `done` carries the fallback answer (UC-07 alt 1). The prompt holds the last 4 completed
+        question–answer pairs of this conversation (SRS-32).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AskQuestionRequest' }
+      responses:
+        '200':
+          description: The answer stream
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/ChatStreamEvent' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/ConversationNotFound' }
+        '409':
+          description: '`DOCUMENT_NOT_READY` (the document is not `ready`) or `CHAT_IN_PROGRESS` (the caller already has an open answer stream)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -526,6 +623,16 @@ components:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
     RateLimited:
       description: '`RATE_LIMITED`'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    DocumentNotReady:
+      description: '`DOCUMENT_NOT_READY`: chat needs a document whose status is `ready` (UC-07 pre-condition 2)'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ConversationNotFound:
+      description: "`NOT_FOUND`: no such conversation of the caller's in their workspace (also for malformed ids)"
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -751,6 +858,104 @@ components:
         url: { type: string }
         expiresAt: { type: string, format: date-time }
 
+    Conversation:
+      type: object
+      required: [id, activeDocumentId, title, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        activeDocumentId: { type: string }
+        title:
+          {
+            type: string,
+            maxLength: 80,
+            description: 'The first question, cut to 80 characters; empty until then',
+          }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ConversationResponse:
+      type: object
+      required: [conversation]
+      properties:
+        conversation: { $ref: '#/components/schemas/Conversation' }
+
+    ListConversationsResponse:
+      type: object
+      required: [conversations]
+      properties:
+        conversations: { type: array, items: { $ref: '#/components/schemas/Conversation' } }
+
+    Citation:
+      type: object
+      description: A citation that passed server validation (ADR-011); `quote` is an exact substring of the cited chunk.
+      required: [marker, documentId, pageStart, pageEnd, chunkIndex, quote, score]
+      properties:
+        marker: { type: integer, minimum: 1, description: 'The `[n]` used in the answer text' }
+        documentId: { type: string }
+        pageStart: { type: integer, minimum: 1 }
+        pageEnd: { type: integer, minimum: 1 }
+        chunkIndex: { type: integer, minimum: 0 }
+        quote: { type: string }
+        score: { type: number, description: Cosine similarity of the cited chunk to the question }
+
+    Message:
+      type: object
+      required: [id, conversationId, sender, textContent, citations, timestamp]
+      properties:
+        id: { type: string }
+        conversationId: { type: string }
+        sender: { type: string, enum: [user, assistant] }
+        textContent: { type: string }
+        status:
+          type: string
+          enum: [answered, fallback]
+          description: Assistant messages only; `fallback` is the UC-07 alt 1 answer
+        citations: { type: array, items: { $ref: '#/components/schemas/Citation' } }
+        timestamp: { type: string, format: date-time }
+
+    ListMessagesResponse:
+      type: object
+      required: [messages]
+      properties:
+        messages: { type: array, items: { $ref: '#/components/schemas/Message' } }
+
+    AskQuestionRequest:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: 'Trimmed; empty gives "Please enter a question." (UC-07 alt 3); at most 1,000 characters (SRS-25)'
+
+    ChatStreamEvent:
+      description: One SSE `data:` payload (ADR-010)
+      oneOf:
+        - type: object
+          required: [type, conversationId]
+          properties:
+            type: { const: ready }
+            conversationId: { type: string }
+        - type: object
+          required: [type, text]
+          properties:
+            type: { const: token }
+            text: { type: string }
+        - type: object
+          required: [type, userMessage, assistantMessage]
+          properties:
+            type: { const: done }
+            userMessage: { $ref: '#/components/schemas/Message' }
+            assistantMessage: { $ref: '#/components/schemas/Message' }
+        - type: object
+          required: [type, code, message]
+          properties:
+            type: { const: error }
+            code: { type: string, enum: [SERVICE_UNAVAILABLE, INTERNAL_ERROR] }
+            message: { type: string }
+            retryAfterSeconds: { type: integer, minimum: 1 }
+
     ErrorResponse:
       type: object
       required: [error]
@@ -775,6 +980,8 @@ components:
                 - RATE_LIMITED
                 - PAYLOAD_TOO_LARGE
                 - FILE_TOO_LARGE
+                - DOCUMENT_NOT_READY
+                - CHAT_IN_PROGRESS
                 - SERVICE_UNAVAILABLE
                 - INTERNAL_ERROR
             message: { type: string }

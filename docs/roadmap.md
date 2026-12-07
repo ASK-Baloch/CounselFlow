@@ -10,6 +10,10 @@ The FYP-2 build roadmap is maintained by the project owner. This file records it
 
 - **Measure the client-IP chain and set `TRUST_PROXY_HOPS`.** Measured locally in slice 1f (2026-12-01) through the Next.js `/api` proxy with `AUTH_RATE_LIMIT_MAX=3`: with `TRUST_PROXY_HOPS=1` the 4th login from one client returned 429, and a request carrying a client-supplied `X-Forwarded-For` got a fresh bucket (self-hosted Next keeps a client's header, so it can be spoofed); with `TRUST_PROXY_HOPS=0` the forwarded header was ignored, so every client behind a proxy would share one bucket. On the real deployment (Vercel → Render → gateway), repeat the rate-limit test from two real client IPs, set the hop count from what the gateway actually sees (likely 2), and confirm Vercel overwrites a client-supplied `X-Forwarded-For`. Until then the global 100-per-15-minutes limit (SRS §3.4) is not trustworthy in production.
 
+- **Re-run the chat streaming checks on the production deployment.** The Phase 3 test deployment (Render free + Vercel) runs the SSE checks in `docs/plans/phase-3-plan.md` §7: no buffering or caching through the Vercel rewrite, behaviour after the first byte, and abort on disconnect. Repeat them on the final hosts, and apply the Route Handler fallback (plan D18) if a host buffers. Decided 2026-12-07.
+
+- **Groq limits for the final demo.** The org limits for `openai/gpt-oss-120b` are 30 RPM, 1K RPD, 8K TPM and 200K TPD (ADR-012), about one question per minute at the measured tokens per question. Before the evaluation demo, decide with these numbers whether the free tier is enough; a paid Groq tier needs the owner's approval (CLAUDE.md §11). Decided 2026-12-07.
+
 ## Phase 2: documents and ingestion
 
 - **Workspace-scope plugin on every tenant collection from day one.** Apply `workspaceScopedPlugin` (`apps/gateway/src/db/workspaceScopedPlugin.ts`) to `documents`, `risk_flags`, `conversations`, `messages` and `audit_logs` in the same commit that creates each model, so any query without `workspaceId` throws (SRS §3.4). Add each collection to the index-registry and cross-workspace tests at the same time. Decided 2026-12-01.

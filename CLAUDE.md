@@ -16,7 +16,7 @@ Never use the "Master Dossier" numbering. If the code and these documents disagr
 **Where decisions live.** Decisions must be recorded in the repo, never only in conversation or notes:
 
 - `docs/adr/` — architecture decisions (ADR-007 holds the Phase 1 auth/session decisions 1–23).
-- `docs/deviations.md` — every place the code departs from the SRS or Chapter 3 (C1–C24 so far).
+- `docs/deviations.md` — every place the code departs from the SRS or Chapter 3 (C1–C27 so far).
 - `docs/fyp1/phase1-baseline.md`, `docs/fyp1/phase2-baseline.md` — per-phase requirements extracts and approved conflict resolutions.
 - `docs/plans/` — phase plans; a plan marked DRAFT is not approved yet.
 - `docs/roadmap.md` — items added to the roadmap during development, by phase.
