@@ -99,14 +99,18 @@ export class FakeAiClient implements AiClient {
       return;
     }
     yield { type: 'retrieval', chunkCount: 1, topScore: 0.9, threshold: 0.75 };
-    for (const text of FAKE_ANSWER.match(/.{1,12}/g) ?? []) {
+    // e2e/fixtures/bottom-quote.pdf: the cited sentence is at the bottom of page 2.
+    const bottom = /notice period/i.test(request.question);
+    const answer = bottom ? BOTTOM_ANSWER : FAKE_ANSWER;
+    const quote = bottom ? BOTTOM_QUOTE : FAKE_QUOTE;
+    for (const text of answer.match(/.{1,12}/g) ?? []) {
       await new Promise((resolve) => setTimeout(resolve, TOKEN_DELAY_MS));
       yield { type: 'token', text };
     }
     yield {
       type: 'done',
       status: 'answered',
-      answer: FAKE_ANSWER,
+      answer,
       citations: [
         {
           marker: 1,
@@ -114,7 +118,7 @@ export class FakeAiClient implements AiClient {
           pageStart: 2,
           pageEnd: 2,
           chunkIndex: 0,
-          quote: FAKE_QUOTE,
+          quote,
           score: 0.9,
         },
       ],
@@ -132,3 +136,6 @@ const FAKE_QUOTE =
   'Either party may terminate this Agreement for a material breach that remains uncured thirty (30) days after written notice.';
 const FAKE_ANSWER =
   'Either party may terminate for a material breach left uncured 30 days after written notice [1].';
+// Copied from page 2 of apps/web/e2e/fixtures/bottom-quote.pdf (near the bottom of the page).
+const BOTTOM_QUOTE = 'The notice period for termination for convenience is ninety (90) days.';
+const BOTTOM_ANSWER = 'The notice period for termination for convenience is 90 days [1].';
