@@ -97,7 +97,11 @@ export function PDFReviewStudio({
               pdf={pdf}
               pageNumber={i + 1}
               scale={s.scale}
-              highlight={s.activeCitation?.pageNumber === i + 1}
+              highlight={
+                s.activeTarget !== null &&
+                i + 1 >= s.activeTarget.pageStart &&
+                i + 1 <= s.activeTarget.pageEnd
+              }
             />
           ))
         )}

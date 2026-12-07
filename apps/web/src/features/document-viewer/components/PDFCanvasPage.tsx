@@ -36,6 +36,7 @@ export function PDFCanvasPage({
   return (
     <div
       data-page-number={pageNumber}
+      data-cited={highlight ? 'true' : undefined}
       className={`group relative mx-auto mb-5 w-fit overflow-hidden rounded-sm bg-white shadow-[0_8px_30px_rgba(15,23,42,.12)] ${highlight ? 'ring-4 ring-amber-300' : ''}`}
     >
       <canvas ref={ref} />

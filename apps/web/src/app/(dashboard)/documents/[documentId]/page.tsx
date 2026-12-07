@@ -16,7 +16,7 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { PDFReviewStudio } from '@/features/document-viewer/components/PDFReviewStudio';
-import { ChatDrawer } from '@/features/grounded-chat/components/ChatDrawer';
+import { ChatPanel } from '@/features/grounded-chat/components/ChatPanel';
 import { RiskAuditDrawer } from '@/features/risk-audit/components/RiskAuditDrawer';
 import { ExecutiveMemoView } from '@/features/executive-summary/components/ExecutiveMemoView';
 import { KeyTermsPanel } from '@/features/executive-summary/components/KeyTermsPanel';
@@ -181,7 +181,7 @@ export default function ReviewPage() {
           </div>
           <div className="min-h-0 flex-1">
             {tab === 'chat' ? (
-              <ChatDrawer documentId={documentId} allowDemoAnswers={isDemoDocument} />
+              <ChatPanel documentId={documentId} status={status} isSample={isDemoDocument} />
             ) : tab === 'risk' ? (
               isDemoDocument ? (
                 <RiskAuditDrawer />

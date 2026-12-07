@@ -1,7 +1,6 @@
 'use client';
 import { CalendarDays, CircleDollarSign, FileKey2, Gavel, Users } from 'lucide-react';
 import { useDocumentViewerStore } from '@/features/document-viewer/stores/useDocumentViewerStore';
-import type { Citation } from '@/types/chat.types';
 const terms = [
   { label: 'Effective date', value: 'January 1, 2026', page: 1, icon: CalendarDays },
   { label: 'Payment terms', value: 'Net 30 days', page: 1, icon: CircleDollarSign },
@@ -10,7 +9,7 @@ const terms = [
   { label: 'Governing law', value: 'New York', page: 4, icon: Users },
 ];
 export function KeyTermsPanel() {
-  const jump = useDocumentViewerStore((s) => s.jumpToCitation);
+  const jump = useDocumentViewerStore((s) => s.jumpTo);
   return (
     <div className="h-full overflow-auto bg-slate-50 p-4">
       <div className="mb-4">
@@ -21,9 +20,7 @@ export function KeyTermsPanel() {
         {terms.map((t) => (
           <button
             key={t.label}
-            onClick={() =>
-              jump({ pageNumber: t.page, rawSnippet: t.value, similarityScore: 0.94 } as Citation)
-            }
+            onClick={() => jump({ pageStart: t.page, pageEnd: t.page })}
             className="w-full rounded-2xl border bg-white p-4 text-left transition hover:border-teal-300 hover:shadow-sm"
           >
             <div className="flex items-center gap-3">

@@ -1,5 +1,4 @@
 import { useDocumentViewerStore } from '@/features/document-viewer/stores/useDocumentViewerStore';
-import { useChatStore } from '@/features/grounded-chat/stores/useChatStore';
 import { setAccessToken } from '@/lib/api/session';
 import { clearLocalDocuments } from '@/lib/localDocuments';
 import { queryClient } from '@/lib/queryClient';
@@ -15,13 +14,12 @@ function channel(): BroadcastChannel | null {
 
 /**
  * UC-03 step 6: clears all local session data and cached workspace state in this tab: the
- * in-memory access token, every cached query, the chat and PDF-viewer stores, and any PDFs an
+ * in-memory access token, every cached query (including chat transcripts), the PDF-viewer store, and any PDFs an
  * earlier build kept in IndexedDB (approved: logout removes locally stored documents).
  */
 export async function clearLocalSession(): Promise<void> {
   setAccessToken(null);
   queryClient.clear();
-  useChatStore.getState().clearChat();
   useDocumentViewerStore.getState().resetViewer();
   try {
     await clearLocalDocuments();

@@ -40,6 +40,33 @@ export async function apiRequest<T = void>(
   path: string,
   { method = 'GET', body, auth = true, schema }: ApiRequestOptions<T> = {},
 ): Promise<T> {
+  const res = await authorizedFetch(path, method, body, auth);
+  if (!res.ok) throw await toApiError(res);
+  if (res.status === 204 || !schema) return undefined as T;
+  return schema.parse(await res.json());
+}
+
+/**
+ * ADR-010: POSTs `body` and returns the open `text/event-stream` response, with the same session
+ * handling as apiRequest. A JSON error before the stream opens is thrown as an ApiError.
+ */
+export async function apiStream(
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+): Promise<Response> {
+  const res = await authorizedFetch(path, 'POST', body, true, signal);
+  if (!res.ok) throw await toApiError(res);
+  return res;
+}
+
+async function authorizedFetch(
+  path: string,
+  method: NonNullable<ApiRequestOptions<unknown>['method']>,
+  body: unknown,
+  auth: boolean,
+  signal?: AbortSignal,
+): Promise<Response> {
   const send = async (): Promise<Response> => {
     const token = auth ? getAccessToken() : null;
     try {
@@ -51,8 +78,10 @@ export async function apiRequest<T = void>(
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
       });
-    } catch {
+    } catch (err) {
+      if (signal?.aborted) throw err;
       throw networkError();
     }
   };
@@ -74,10 +103,7 @@ export async function apiRequest<T = void>(
       throw await toApiError(res);
     }
   }
-
-  if (!res.ok) throw await toApiError(res);
-  if (res.status === 204 || !schema) return undefined as T;
-  return schema.parse(await res.json());
+  return res;
 }
 
 export { ApiError };

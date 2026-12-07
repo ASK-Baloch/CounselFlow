@@ -1,7 +1,6 @@
 'use client';
 import { AlertTriangle, ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useDocumentViewerStore } from '@/features/document-viewer/stores/useDocumentViewerStore';
-import type { Citation } from '@/types/chat.types';
 const risks = [
   {
     sev: 'HIGH',
@@ -29,9 +28,8 @@ const risks = [
   },
 ];
 export function RiskAuditDrawer() {
-  const jump = useDocumentViewerStore((s) => s.jumpToCitation);
-  const go = (page: number) =>
-    jump({ pageNumber: page, rawSnippet: 'Risk-related clause', similarityScore: 0.9 } as Citation);
+  const jump = useDocumentViewerStore((s) => s.jumpTo);
+  const go = (page: number) => jump({ pageStart: page, pageEnd: page });
   return (
     <div className="h-full overflow-auto bg-slate-50 p-4">
       <div className="rounded-2xl bg-[#0b1f33] p-5 text-white shadow-lg">

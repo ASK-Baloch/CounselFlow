@@ -51,6 +51,28 @@ test('upload → processing → Ready → view → delete (UC-05, UC-06, SRS-15.
   await expect(page.getByText('READY', { exact: true })).toBeVisible();
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: READY_TIMEOUT_MS });
 
+  // UC-07: ask a question; the answer streams in and cites page 2 (the fake AI service).
+  const chat = page.getByRole('region', { name: 'Ask about this document' });
+  await expect(chat.getByText('does not constitute legal advice')).toBeVisible();
+  await chat.getByLabel('Your question').fill('How can the agreement be terminated?');
+  await chat.getByRole('button', { name: 'Send question' }).click();
+  const answer = chat.getByTestId('assistant-message').last();
+  await expect(answer).toContainText('material breach left uncured 30 days', {
+    timeout: READY_TIMEOUT_MS,
+  });
+  // SRS-29: the source chip jumps the viewer to the cited page.
+  await answer.getByRole('button', { name: /\[1\] Page 2/ }).click();
+  await expect(page.locator('[data-page-number="2"]')).toHaveAttribute('data-cited', 'true');
+
+  // UC-07 alt 1: an out-of-scope question gets the fallback, with no sources.
+  await chat.getByLabel('Your question').fill('What is the monthly rent?');
+  await chat.getByRole('button', { name: 'Send question' }).click();
+  const fallback = chat.getByTestId('assistant-message').last();
+  await expect(fallback).toHaveText(
+    'The answer to your question could not be found in this document.',
+  );
+  await expect(fallback.getByRole('list', { name: 'Sources' })).toHaveCount(0);
+
   // SRS-17: delete asks for confirmation, then the document leaves the library.
   await page.goto('/documents');
   await page.getByRole('button', { name: 'Delete demo-contract' }).click();
