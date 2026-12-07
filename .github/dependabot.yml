@@ -5,6 +5,11 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    groups:
+      # One weekly PR for all non-major action updates; majors stay separate for review.
+      minor-and-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
 
   - package-ecosystem: npm
     directory: /
@@ -35,7 +40,12 @@ updates:
       - dependency-name: pdfjs-dist
         update-types: ['version-update:semver-major']
     groups:
-      # React runtime and its types must stay on matching versions.
+      # One weekly PR for all non-major updates instead of one PR each (they all touch
+      # package-lock.json). Listed first because a dependency joins the first group it matches.
+      minor-and-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+      # React runtime and its types must stay on matching versions (major upgrades).
       react:
         patterns:
           - react
@@ -49,3 +59,7 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
