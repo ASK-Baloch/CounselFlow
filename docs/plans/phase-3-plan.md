@@ -33,6 +33,13 @@ The models page and the deprecations page disagree. The live API settles it: the
 - **D4–D13, D15–D20:** approved as written.
 - **Test deployment host:** Render free tier for the gateway and AI service; Vercel for the web app.
 
+## 0.2 Owner decisions after slice 3e (2026-12-08)
+
+- **Threshold:** the code default stays 0.75 until slice 3i sets it from the calibration half and reports the held-out results (deviation C28 if the value is not 0.75). The 3e live run measured in-scope top scores of 0.66 and 0.60 and an out-of-scope one of 0.26 on eval contract 01, so 0.75 refuses answerable questions today.
+- **Citation display:** the UI always shows validated citations as clickable source chips under the answer, whether or not the text has inline `[n]` markers; markers that are present are rendered as badges. The eval reports the marker-present rate.
+- **Eval-only diagnostics:** eval runs write each dropped citation's marker, reason and the model's quote to the eval output file (not committed when it contains contract text, never to service logs). Production logging is unchanged.
+- **Region:** every Render service for the 3j test deployment and Phase 7 runs in Virginia (US East), with Pinecone (aws us-east-1) and Atlas (roadmap).
+
 ## 1. Conflict table
 
 The originals in `E:\documents\CounselFlow\` were read for this table: SRS v1.2 §2.4, §3.3, §3.7, §4.4, UC-07, and Ch3 §3.4.5, §3.5.3, §3.6.2 and Figures 3.13 and 3.15.
