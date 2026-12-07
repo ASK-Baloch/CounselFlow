@@ -42,6 +42,14 @@ const EXPECTED_INDEXES: Record<string, IndexInfo[]> = {
     { key: { documentId: 1 } },
     { key: { expireAt: 1 }, expireAfterSeconds: 0 },
   ],
+  // Chapter 3: workspaceId, userId, updatedAt; C27 adds the per-document list and cascade.
+  conversations: [
+    { key: { _id: 1 } },
+    { key: { workspaceId: 1, userId: 1, updatedAt: -1 } },
+    { key: { workspaceId: 1, activeDocumentId: 1, userId: 1, updatedAt: -1 } },
+  ],
+  // Chapter 3: conversationId, timestamp, compound with workspaceId (C27).
+  messages: [{ key: { _id: 1 } }, { key: { workspaceId: 1, conversationId: 1, timestamp: 1 } }],
 };
 
 function normalise(indexes: IndexInfo[]): string[] {

@@ -17,7 +17,11 @@ export const ERROR_CODES = [
   'PAYLOAD_TOO_LARGE',
   // 413: a document over the 50 MB limit (UC-05), whether declared before upload or found after.
   'FILE_TOO_LARGE',
-  // A dependency (email, and from Phase 6 Groq or Pinecone) is unavailable; try again later.
+  // 409: chat needs a document whose status is `ready` (UC-07 pre-condition 2).
+  'DOCUMENT_NOT_READY',
+  // 409: the user already has an answer streaming (Phase 3 plan D12).
+  'CHAT_IN_PROGRESS',
+  // A dependency (email, Groq, Pinecone, the AI service) is unavailable; try again later.
   'SERVICE_UNAVAILABLE',
   'INTERNAL_ERROR',
 ] as const;
