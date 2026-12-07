@@ -10,8 +10,11 @@ def make_settings(**overrides: object) -> Settings:
         "ai_service_api_key": TEST_SERVICE_KEY,
         "pinecone_api_key": "test-pinecone-key",  # gitleaks:allow
         "pinecone_index": "test-index",
+        "groq_api_key": "test-groq-key",  # gitleaks:allow
+        "groq_model": "test-model",
         # Retries without waiting.
         "external_retry_delays_seconds": [0.0, 0.0, 0.0],
+        "chat_retry_delays_seconds": [0.0, 0.0],
     }
     values.update(overrides)
     # _env_file=None: tests never read services/ai/.env.

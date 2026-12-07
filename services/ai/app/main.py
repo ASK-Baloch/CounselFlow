@@ -7,7 +7,9 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from app.chat import ChatRequest, run_chat
 from app.ingest import DeleteVectorsRequest, Downloader, IngestRequest, http_downloader, run_ingest
+from app.llm import ChatModel, GroqChatModel
 from app.logging_config import configure_logging
 from app.settings import Settings, get_settings
 from app.tokenizer import ensure_tokenizer
@@ -33,6 +35,7 @@ def create_app(
     settings: Settings | None = None,
     store: VectorStore | None = None,
     downloader: Downloader | None = None,
+    chat_model: ChatModel | None = None,
 ) -> FastAPI:
     """Dependencies are created at startup (not import), so a misconfigured service fails fast."""
 
@@ -44,10 +47,12 @@ def create_app(
         app.state.settings = resolved
         app.state.store = store or PineconeVectorStore(resolved)
         app.state.download = downloader or http_downloader(resolved)
+        app.state.chat_model = chat_model or GroqChatModel(resolved)
         try:
             yield
         finally:
             await app.state.store.close()
+            await app.state.chat_model.close()
 
     app = FastAPI(title="CounselFlow AI service", version="0.1.0", lifespan=lifespan)
 
@@ -80,6 +85,16 @@ def create_app(
 
         async def lines() -> AsyncIterator[str]:
             async for event in run_ingest(body, state.settings, state.store, state.download):
+                yield event.model_dump_json(by_alias=True) + "\n"
+
+        return StreamingResponse(lines(), media_type=NDJSON)
+
+    @app.post("/internal/chat", dependencies=internal)
+    async def chat(body: ChatRequest, request: Request) -> StreamingResponse:
+        state = request.app.state
+
+        async def lines() -> AsyncIterator[str]:
+            async for event in run_chat(body, state.settings, state.store, state.chat_model):
                 yield event.model_dump_json(by_alias=True) + "\n"
 
         return StreamingResponse(lines(), media_type=NDJSON)

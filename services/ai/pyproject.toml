@@ -5,6 +5,7 @@ description = "CounselFlow AI service: ingestion and grounded RAG."
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "fastapi>=0.165.0",
+    "groq==1.7.0",
     "httpx==0.29.0",
     "pinecone==10.3.0",
     "pydantic-settings==2.16.4",
@@ -31,6 +32,10 @@ select = ["E", "W", "F", "I", "B", "UP", "N", "S", "ASYNC", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
+# Citation normalisation (ADR-011) maps typographic quotes and dashes to ASCII, so these files
+# contain those characters on purpose.
+"app/citations.py" = ["RUF001"]
+"tests/test_chat.py" = ["S101", "RUF001"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

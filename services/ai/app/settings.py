@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -57,6 +57,24 @@ class Settings(BaseSettings):
     # The threshold starts at 0.75 and is calibrated on the eval set (ADR-005).
     retrieval_top_k: int = Field(default=5, gt=0)
     similarity_threshold: float = Field(default=0.75, ge=-1, le=1)
+
+    # ADR-012: Groq generation. The model ID always comes from the environment (no default).
+    groq_api_key: SecretStr
+    groq_model: str = Field(min_length=1)
+    # Ch3 SD 03: temperature 0; a fixed seed for best-effort repeatability (not guaranteed).
+    groq_temperature: float = Field(default=0.0, ge=0, le=2)
+    groq_seed: int = 7
+    # gpt-oss supports low/medium/high; low keeps the time to the first content token down.
+    groq_reasoning_effort: Literal["low", "medium", "high"] = "low"
+    groq_max_completion_tokens: int = Field(default=1024, gt=0)
+    # Short, so a failed chat ends quickly (UC-07 alt 4); opening the stream is retried after
+    # these delays, never once answer text has been sent.
+    groq_timeout_seconds: float = Field(default=15.0, gt=0)
+    chat_retry_delays_seconds: list[float] = Field(default=[0.5, 1.0])
+    # SRS-32: the last 4 question-answer pairs; each message is cut to this many characters
+    # (Phase 3 plan D10).
+    chat_history_pairs: int = Field(default=4, ge=0)
+    chat_history_message_max_chars: int = Field(default=2000, gt=0)
 
     # SRS-20 header/footer removal: blocks in the top/bottom band of a page whose text repeats on
     # at least this share of pages (and at least `min_repeat_pages` pages).
