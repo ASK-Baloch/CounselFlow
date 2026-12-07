@@ -74,3 +74,60 @@ a {
     @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-100;
   }
 }
+
+/*
+ * pdf.js text layer (ADR-011 quote highlights). Copied from pdfjs-dist 6.5.438
+ * web/pdf_viewer.css (`.textLayer`), flattened from CSS nesting. The page container sets
+ * --scale-factor, --user-unit, --total-scale-factor and --scale-round-x/y (PDFCanvasPage).
+ */
+.textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  -moz-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer span,
+.textLayer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+/* The cited quote: the text stays transparent; only the background shows over the canvas. */
+.textLayer mark.cf-quote-highlight {
+  color: transparent;
+  background: rgb(250 204 21 / 0.45);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgb(202 138 4 / 0.6);
+}

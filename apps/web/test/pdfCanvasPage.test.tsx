@@ -23,7 +23,7 @@ describe('PDFCanvasPage (pdfjs-dist 6.x render API)', () => {
   it('renders the page into its own canvas, sized to the viewport', async () => {
     const { pdf, renderCall, viewport } = fakePdf();
     const { container } = render(
-      <PDFCanvasPage pdf={pdf} pageNumber={3} scale={1.5} highlight={false} />,
+      <PDFCanvasPage pdf={pdf} pageNumber={3} scale={1.5} target={null} jumpId={0} />,
     );
 
     await waitFor(() => expect(renderCall).toHaveBeenCalledTimes(1));
@@ -38,7 +38,7 @@ describe('PDFCanvasPage (pdfjs-dist 6.x render API)', () => {
   it('cancels an unfinished render when the page unmounts', async () => {
     const { pdf, renderCall, cancel } = fakePdf();
     const { unmount } = render(
-      <PDFCanvasPage pdf={pdf} pageNumber={1} scale={1} highlight={false} />,
+      <PDFCanvasPage pdf={pdf} pageNumber={1} scale={1} target={null} jumpId={0} />,
     );
     await waitFor(() => expect(renderCall).toHaveBeenCalled());
 

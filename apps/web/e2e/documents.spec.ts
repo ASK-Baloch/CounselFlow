@@ -60,9 +60,16 @@ test('upload → processing → Ready → view → delete (UC-05, UC-06, SRS-15.
   await expect(answer).toContainText('material breach left uncured 30 days', {
     timeout: READY_TIMEOUT_MS,
   });
-  // SRS-29: the source chip jumps the viewer to the cited page.
+  // SRS-29 / UC-07 step 9: the source chip jumps to page 2 and highlights the exact quote.
   await answer.getByRole('button', { name: /\[1\] Page 2/ }).click();
-  await expect(page.locator('[data-page-number="2"]')).toHaveAttribute('data-cited', 'true');
+  const cited = page.locator('[data-page-number="2"]');
+  await expect(cited).toHaveAttribute('data-cited', 'true');
+  await expect(page.locator('[data-quote-highlight]')).toHaveAttribute(
+    'data-quote-highlight',
+    'found',
+  );
+  await expect(cited.locator('mark.cf-quote-highlight').first()).toBeInViewport();
+  await expect(cited.locator('mark.cf-quote-highlight')).toContainText(['Either party may']);
 
   // UC-07 alt 1: an out-of-scope question gets the fallback, with no sources.
   await chat.getByLabel('Your question').fill('What is the monthly rent?');

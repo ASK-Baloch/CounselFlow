@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { PDFToolbar } from './PDFToolbar';
-import { PDFCanvasPage } from './PDFCanvasPage';
+import { PDFCanvasPage, type QuoteState } from './PDFCanvasPage';
 import { useDocumentViewerStore } from '../stores/useDocumentViewerStore';
 
 // The worker version must match the installed pdfjs-dist version.
@@ -25,7 +25,38 @@ export function PDFReviewStudio({
   const s = useDocumentViewerStore();
   // Store actions are stable references, so depending on them does not re-run effects.
   const { setTotalPages, clearTargetPageRequest } = s;
-  const { currentPage, targetPageRequest } = s;
+  const { currentPage, targetPageRequest, activeTarget, jumpId } = s;
+  // ADR-011: whether the cited quote was found on the text layer of its page range. Pages report in
+  // as their text layers are ready; the first match is scrolled into view. Reports are keyed by the
+  // jump they belong to: pages report from their own effects, which React runs before this
+  // component's, so a reset-on-jump effect here would erase them.
+  const [quote, setQuote] = useState<{ jumpId: number; state: QuoteState } | null>(null);
+  const reports = useRef({ jumpId: -1, pages: new Map<number, QuoteState>(), scrolled: false });
+  const quoteState = quote && quote.jumpId === jumpId ? quote.state : null;
+
+  const onQuote = useCallback((pageNumber: number, state: QuoteState, mark: HTMLElement | null) => {
+    const { activeTarget: target, jumpId: current } = useDocumentViewerStore.getState();
+    if (!target) return;
+    if (reports.current.jumpId !== current) {
+      reports.current = { jumpId: current, pages: new Map(), scrolled: false };
+    }
+    const jump = reports.current;
+    jump.pages.set(pageNumber, state);
+    if (state === 'found') {
+      setQuote({ jumpId: current, state: 'found' });
+      if (!jump.scrolled && mark) {
+        jump.scrolled = true;
+        mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
+    const pagesInRange = target.pageEnd - target.pageStart + 1;
+    const all = [...jump.pages.values()];
+    // Fallback (ADR-011): not on any cited page's text layer, so the page jump is all we do.
+    if (all.length >= pagesInRange && all.every((s) => s === 'not-found')) {
+      setQuote({ jumpId: current, state: 'not-found' });
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -83,7 +114,11 @@ export function PDFReviewStudio({
         </span>
       </div>
       <PDFToolbar />
-      <div ref={container} className="flex-1 overflow-auto p-5">
+      <div
+        ref={container}
+        className="flex-1 overflow-auto p-5"
+        data-quote-highlight={quoteState ?? undefined}
+      >
         {error ? (
           <div className="p-6 bg-white border rounded-xl text-red-600 text-sm leading-6">
             {error}
@@ -97,11 +132,13 @@ export function PDFReviewStudio({
               pdf={pdf}
               pageNumber={i + 1}
               scale={s.scale}
-              highlight={
-                s.activeTarget !== null &&
-                i + 1 >= s.activeTarget.pageStart &&
-                i + 1 <= s.activeTarget.pageEnd
+              target={
+                activeTarget && i + 1 >= activeTarget.pageStart && i + 1 <= activeTarget.pageEnd
+                  ? activeTarget
+                  : null
               }
+              jumpId={jumpId}
+              onQuote={onQuote}
             />
           ))
         )}
