@@ -26,10 +26,15 @@ export interface ApiRequestOptions<T> {
   schema?: z.ZodType<T>;
 }
 
+const SIGNED_OUT_MESSAGE = 'You are not signed in.';
+
 /**
  * Same-origin JSON request to the gateway (proxied via /api, ADR-007 decision 1).
- * On a 401 from an authenticated call it refreshes once and retries once; if that still fails the
- * login is over and listeners are told. It never loops.
+ * - With no access token in memory (a fresh page load), an authenticated call first restores the
+ *   session from the refresh cookie. Every call made meanwhile waits for that same single, locked
+ *   refresh instead of being sent without a token and failing with 401.
+ * - On a 401 from an authenticated call (an expired token) it refreshes once and retries once; if
+ *   that still fails the login is over and listeners are told. It never loops.
  */
 export async function apiRequest<T = void>(
   path: string,
@@ -51,6 +56,11 @@ export async function apiRequest<T = void>(
       throw networkError();
     }
   };
+
+  if (auth && getAccessToken() === null && !(await refreshSession())) {
+    notifySessionEnded();
+    throw new ApiError(401, 'UNAUTHORIZED', SIGNED_OUT_MESSAGE);
+  }
 
   let res = await send();
   if (auth && res.status === 401) {

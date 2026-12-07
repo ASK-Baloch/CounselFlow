@@ -57,9 +57,28 @@ test('register → login → disclaimer → dashboard → logout (UC-01..03, SRS
   await expect(page.getByRole('heading', { name: `Welcome, ${FULL_NAME}` })).toBeVisible();
   await expect(page.getByText(FIRM).first()).toBeVisible();
 
-  // A reload restores the session from the refresh cookie, without the disclaimer again.
+  // A reload restores the session from the refresh cookie, without the disclaimer again: one
+  // refresh, then one shared /auth/me request, and no 401 anywhere on the page.
+  const apiCalls: string[] = [];
+  const unauthorized: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on('request', (req) => {
+    const { pathname } = new URL(req.url());
+    if (pathname.startsWith('/api/')) apiCalls.push(`${req.method()} ${pathname}`);
+  });
+  page.on('response', (res) => {
+    if (res.status() === 401) unauthorized.push(new URL(res.url()).pathname);
+  });
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
   await page.reload();
   await expect(page.getByTestId('session-user-name')).toHaveText(FULL_NAME);
+  await page.waitForLoadState('networkidle');
+  expect(apiCalls.filter((c) => c === 'POST /api/v1/auth/refresh')).toHaveLength(1);
+  expect(apiCalls.filter((c) => c === 'GET /api/v1/auth/me')).toHaveLength(1);
+  expect(unauthorized).toEqual([]);
+  expect(consoleErrors.filter((e) => e.includes('401'))).toEqual([]);
 
   // UC-03: logout asks for confirmation, then returns to /login.
   await page.getByRole('button', { name: 'Log out' }).click();

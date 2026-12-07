@@ -102,6 +102,42 @@ describe('apiRequest', () => {
     expect(calledUrls().filter((u) => u.endsWith('/auth/refresh'))).toHaveLength(1);
   });
 
+  it('on a page load restores the session once before any call, so nothing gets a 401', async () => {
+    setAccessToken(null);
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/refresh')) return Promise.resolve(refreshed('restored-token'));
+      const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      return Promise.resolve(
+        auth === 'Bearer restored-token' ? json(200, { ok: true }) : unauthorized(),
+      );
+    });
+
+    await Promise.all([
+      apiRequest('/auth/me', { schema: okSchema }),
+      apiRequest('/documents', { schema: okSchema }),
+    ]);
+
+    // The refresh goes first; both calls then carry the restored token on their only attempt.
+    expect(calledUrls()).toEqual(['/api/v1/auth/refresh', '/api/v1/auth/me', '/api/v1/documents']);
+    expect(authHeaderOf(1)).toBe('Bearer restored-token');
+    expect(authHeaderOf(2)).toBe('Bearer restored-token');
+  });
+
+  it('on a page load without a valid refresh cookie ends the session without calling the API', async () => {
+    setAccessToken(null);
+    const ended = vi.fn();
+    const stop = onSessionEnded(ended);
+    fetchMock.mockResolvedValueOnce(json(401, { error: { code: 'TOKEN_INVALID', message: 'no' } }));
+
+    await expect(apiRequest('/auth/me', { schema: okSchema })).rejects.toMatchObject({
+      status: 401,
+      code: 'UNAUTHORIZED',
+    });
+    expect(calledUrls()).toEqual(['/api/v1/auth/refresh']);
+    expect(ended).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it('refreshes under the cross-tab Web Lock when available', async () => {
     const request = vi.fn((_name: string, callback: () => Promise<boolean>) => callback());
     vi.stubGlobal('navigator', { locks: { request } });
