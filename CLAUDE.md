@@ -22,7 +22,7 @@ Never use the "Master Dossier" numbering. If the code and these documents disagr
 - `docs/roadmap.md` — items added to the roadmap during development, by phase.
 - `docs/openapi.yaml` — the API contract; `docs/security/accepted-risks.md` — accepted risks.
 
-**Project status (update at each phase change).** Phase 0 and Phase 1 (auth, workspaces, roles; UC-01..UC-04) are complete and merged to `main` (`c974cff`, 2026-12-02). Phase 2 (documents and ingestion; UC-05, UC-06) was approved on 2026-12-02 and is in progress: baseline `docs/fyp1/phase2-baseline.md`, plan `docs/plans/phase-2-plan.md`, slices 2a–2j.
+**Project status (update at each phase change).** Phase 0 and Phase 1 (auth, workspaces, roles; UC-01..UC-04) are complete and merged to `main` (`c974cff`, 2026-12-02). Phase 2 (documents and ingestion; UC-05, UC-06) is complete and merged to `main` (`4791e46`, PR #19, 2026-12-07). Phase 3 (grounded RAG chat; UC-07) is in progress: plan `docs/plans/phase-3-plan.md` (DRAFT until approved).
 
 ## 2. Locked stack (do not change without an ADR)
 
