@@ -27,27 +27,30 @@ export function PDFReviewStudio({
   const { setTotalPages, clearTargetPageRequest } = s;
   const { currentPage, targetPageRequest, activeTarget, jumpId } = s;
   // ADR-011: whether the cited quote was found on the text layer of its page range. Pages report in
-  // as their text layers are ready; the first match is scrolled into view. Reports are keyed by the
-  // jump they belong to: pages report from their own effects, which React runs before this
-  // component's, so a reset-on-jump effect here would erase them.
+  // as their text layers are ready. Reports are keyed by the jump they belong to: pages report from
+  // their own effects, which React runs before this component's, so a reset-on-jump effect here
+  // would erase them. For the same reason the quote is scrolled to from an effect below, after the
+  // page jump, rather than here (the page jump would otherwise scroll it back out of view).
   const [quote, setQuote] = useState<{ jumpId: number; state: QuoteState } | null>(null);
-  const reports = useRef({ jumpId: -1, pages: new Map<number, QuoteState>(), scrolled: false });
+  const reports = useRef({
+    jumpId: -1,
+    pages: new Map<number, QuoteState>(),
+    mark: null as HTMLElement | null,
+    scrolled: false,
+  });
   const quoteState = quote && quote.jumpId === jumpId ? quote.state : null;
 
   const onQuote = useCallback((pageNumber: number, state: QuoteState, mark: HTMLElement | null) => {
     const { activeTarget: target, jumpId: current } = useDocumentViewerStore.getState();
     if (!target) return;
     if (reports.current.jumpId !== current) {
-      reports.current = { jumpId: current, pages: new Map(), scrolled: false };
+      reports.current = { jumpId: current, pages: new Map(), mark: null, scrolled: false };
     }
     const jump = reports.current;
     jump.pages.set(pageNumber, state);
     if (state === 'found') {
+      jump.mark ??= mark;
       setQuote({ jumpId: current, state: 'found' });
-      if (!jump.scrolled && mark) {
-        jump.scrolled = true;
-        mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
       return;
     }
     const pagesInRange = target.pageEnd - target.pageStart + 1;
@@ -101,6 +104,14 @@ export function PDFReviewStudio({
       clearTargetPageRequest();
     }
   }, [targetPageRequest, clearTargetPageRequest]);
+
+  // Runs after the page jump above: bring the highlighted quote itself into view, once per jump.
+  useEffect(() => {
+    const jump = reports.current;
+    if (quoteState !== 'found' || jump.jumpId !== jumpId || jump.scrolled || !jump.mark) return;
+    jump.scrolled = true;
+    jump.mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [quoteState, jumpId]);
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-[#e9eef4]">
