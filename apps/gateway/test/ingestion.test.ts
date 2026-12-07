@@ -1,7 +1,13 @@
 import { DELETE_FAILED_MESSAGE } from '@counselflow/shared';
 import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { AiClient, IngestRequest, IngestResult, ProgressEvent } from '../src/ai/aiClient.js';
+import type {
+  AiChatEvent,
+  AiClient,
+  IngestRequest,
+  IngestResult,
+  ProgressEvent,
+} from '../src/ai/aiClient.js';
 import { DocumentService } from '../src/documents/documentService.js';
 import { IngestionService, PROCESSING_FAILED_MESSAGE } from '../src/documents/ingestionService.js';
 import { createJobHandlers } from '../src/jobs/handlers.js';
@@ -53,6 +59,10 @@ class FakeAi implements AiClient {
   deleteFails = false;
 
   constructor(private readonly storage: MemoryDocumentStorage) {}
+
+  chat(): AsyncGenerator<AiChatEvent> {
+    throw new Error('chat is not used by ingestion');
+  }
 
   async ingest(
     request: IngestRequest,

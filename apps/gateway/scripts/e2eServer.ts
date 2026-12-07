@@ -54,7 +54,7 @@ const logger = createLogger(env.LOG_LEVEL);
 const storage = new MemoryDocumentStorage(`${E2E_WEB_ORIGIN}${E2E_STORAGE_PATH}`);
 const app = express();
 app.use(E2E_STORAGE_PATH, fakeStorageRouter(storage));
-app.use(createApp({ config: env, logger, getDatabaseStatus, storage }));
+app.use(createApp({ config: env, logger, getDatabaseStatus, storage, ai: new FakeAiClient() }));
 
 // The job worker in-process, with a fake AI service, so uploads reach Ready (ADR-009).
 const now = () => new Date();

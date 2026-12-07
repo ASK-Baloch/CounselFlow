@@ -2,8 +2,16 @@
  * Test-only stand-ins for R2 and the AI service in the Playwright run (Phase 2 plan D14).
  * Never used by the real gateway or worker.
  */
+import { ANSWER_NOT_FOUND_MESSAGE } from '@counselflow/shared';
 import express, { Router } from 'express';
-import type { AiClient, IngestRequest, IngestResult, ProgressEvent } from '../src/ai/aiClient.js';
+import type {
+  AiChatEvent,
+  AiChatRequest,
+  AiClient,
+  IngestRequest,
+  IngestResult,
+  ProgressEvent,
+} from '../src/ai/aiClient.js';
 import { MemoryDocumentStorage } from '../src/storage/memoryStorage.js';
 
 const MAX_BODY = '60mb';
@@ -69,4 +77,58 @@ export class FakeAiClient implements AiClient {
   }
 
   async deleteVectors(): Promise<void> {}
+
+  /**
+   * UC-07 against `public/demo-contract.pdf`: a question about rent is out of scope (fallback, no
+   * LLM); anything else gets a streamed answer citing page 2 with a quote copied from that page.
+   */
+  async *chat(request: AiChatRequest): AsyncGenerator<AiChatEvent> {
+    const usage = { queryTokens: 5, inputTokens: 0, reasoningTokens: 0, outputTokens: 0 };
+    if (/\brent\b/i.test(request.question)) {
+      yield { type: 'retrieval', chunkCount: 0, topScore: 0.2, threshold: 0.75 };
+      yield {
+        type: 'done',
+        status: 'fallback',
+        answer: ANSWER_NOT_FOUND_MESSAGE,
+        citations: [],
+        dropped: [],
+        llmCalled: false,
+        usage,
+        timings: { firstContentMs: null, totalMs: 5 },
+      };
+      return;
+    }
+    yield { type: 'retrieval', chunkCount: 1, topScore: 0.9, threshold: 0.75 };
+    for (const text of FAKE_ANSWER.match(/.{1,12}/g) ?? []) {
+      await new Promise((resolve) => setTimeout(resolve, TOKEN_DELAY_MS));
+      yield { type: 'token', text };
+    }
+    yield {
+      type: 'done',
+      status: 'answered',
+      answer: FAKE_ANSWER,
+      citations: [
+        {
+          marker: 1,
+          documentId: request.documentId,
+          pageStart: 2,
+          pageEnd: 2,
+          chunkIndex: 0,
+          quote: FAKE_QUOTE,
+          score: 0.9,
+        },
+      ],
+      dropped: [],
+      llmCalled: true,
+      usage: { ...usage, inputTokens: 100, reasoningTokens: 5, outputTokens: 20 },
+      timings: { firstContentMs: 50, totalMs: 200 },
+    };
+  }
 }
+
+const TOKEN_DELAY_MS = 40;
+// Copied from page 2 of apps/web/public/demo-contract.pdf, so the viewer can highlight it.
+const FAKE_QUOTE =
+  'Either party may terminate this Agreement for a material breach that remains uncured thirty (30) days after written notice.';
+const FAKE_ANSWER =
+  'Either party may terminate for a material breach left uncured 30 days after written notice [1].';

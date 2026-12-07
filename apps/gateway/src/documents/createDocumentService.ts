@@ -59,6 +59,24 @@ export function createDocumentService(
   );
 }
 
+export type AiClientEnv = Pick<
+  Env,
+  | 'AI_SERVICE_URL'
+  | 'AI_SERVICE_API_KEY'
+  | 'AI_INGEST_TIMEOUT_SECONDS'
+  | 'AI_REQUEST_TIMEOUT_SECONDS'
+>;
+
+/** The AI service client used by the worker (ingestion) and the API (chat). */
+export function createAiClient(config: AiClientEnv): AiClient {
+  return new HttpAiClient({
+    baseUrl: config.AI_SERVICE_URL,
+    apiKey: config.AI_SERVICE_API_KEY,
+    ingestTimeoutMs: config.AI_INGEST_TIMEOUT_SECONDS * 1000,
+    requestTimeoutMs: config.AI_REQUEST_TIMEOUT_SECONDS * 1000,
+  });
+}
+
 /** The worker's ingestion and deletion steps (plan D1, D7). */
 export function createIngestionService(
   config: IngestionEnv,
@@ -68,13 +86,7 @@ export function createIngestionService(
 ): IngestionService {
   return new IngestionService(
     storage,
-    ai ??
-      new HttpAiClient({
-        baseUrl: config.AI_SERVICE_URL,
-        apiKey: config.AI_SERVICE_API_KEY,
-        ingestTimeoutMs: config.AI_INGEST_TIMEOUT_SECONDS * 1000,
-        requestTimeoutMs: config.AI_REQUEST_TIMEOUT_SECONDS * 1000,
-      }),
+    ai ?? createAiClient(config),
     { fileUrlTtlSeconds: config.DOWNLOAD_URL_TTL_SECONDS },
     logger,
   );

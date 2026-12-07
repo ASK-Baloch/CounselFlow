@@ -9,7 +9,10 @@ import { userRouter } from './users/userRoutes.js';
 import { UserService } from './users/userService.js';
 import { workspaceRouter } from './workspaces/workspaceRoutes.js';
 import { documentRouter } from './documents/documentRoutes.js';
-import { createDocumentService } from './documents/createDocumentService.js';
+import { createAiClient, createDocumentService } from './documents/createDocumentService.js';
+import type { AiClient } from './ai/aiClient.js';
+import { conversationRouter, documentConversationsRouter } from './chat/chatRoutes.js';
+import { ChatService } from './chat/chatService.js';
 import type { DocumentStorage } from './storage/documentStorage.js';
 import { AccessTokens } from './auth/tokens.js';
 import type { Env } from './config/env.js';
@@ -47,6 +50,14 @@ export type AppConfig = Pick<
   | 'UPLOAD_EXPIRY_SECONDS'
   | 'MAX_PENDING_UPLOADS'
   | 'DOWNLOAD_URL_TTL_SECONDS'
+  | 'AI_SERVICE_URL'
+  | 'AI_SERVICE_API_KEY'
+  | 'AI_INGEST_TIMEOUT_SECONDS'
+  | 'AI_REQUEST_TIMEOUT_SECONDS'
+  | 'CHAT_HISTORY_PAIRS'
+  | 'CHAT_HEARTBEAT_SECONDS'
+  | 'CHAT_STREAM_MAX_SECONDS'
+  | 'CHAT_RATE_LIMIT_PER_MINUTE'
 >;
 
 export interface AppDependencies {
@@ -59,6 +70,8 @@ export interface AppDependencies {
   mailer?: Mailer;
   /** Injectable document storage for tests; defaults to R2 (ADR-008). */
   storage?: DocumentStorage;
+  /** Injectable AI service client for tests; defaults to HTTP (ADR-010). */
+  ai?: AiClient;
 }
 
 const SECONDS_PER_MINUTE = 60;
@@ -70,6 +83,7 @@ export function createApp({
   now = () => new Date(),
   mailer,
   storage,
+  ai,
 }: AppDependencies): Express {
   const app = express();
   app.disable('x-powered-by');
@@ -138,7 +152,32 @@ export function createApp({
   app.use('/api/v1/workspaces', workspaceRouter(authenticated));
   app.use('/api/v1/users', userRouter(new UserService(now), authenticated));
   const documentService = createDocumentService(config, logger, now, storage);
+  const chatService = new ChatService(
+    documentService,
+    ai ?? createAiClient(config),
+    { historyPairs: config.CHAT_HISTORY_PAIRS },
+    logger,
+    now,
+  );
+  // Mounted before the document router, which would otherwise see these paths first.
+  app.use(
+    '/api/v1/documents/:documentId/conversations',
+    documentConversationsRouter(chatService, authenticated),
+  );
   app.use('/api/v1/documents', documentRouter(documentService, authenticated));
+  app.use(
+    '/api/v1/conversations',
+    conversationRouter(
+      chatService,
+      authenticated,
+      {
+        heartbeatSeconds: config.CHAT_HEARTBEAT_SECONDS,
+        streamMaxSeconds: config.CHAT_STREAM_MAX_SECONDS,
+        questionsPerMinute: config.CHAT_RATE_LIMIT_PER_MINUTE,
+      },
+      logger,
+    ),
+  );
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));

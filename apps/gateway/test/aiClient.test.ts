@@ -105,3 +105,74 @@ describe('HttpAiClient', () => {
     await expect(offline.deleteVectors('a', 'b')).rejects.toBeInstanceOf(AiServiceError);
   });
 });
+
+describe('HttpAiClient.chat (ADR-010)', () => {
+  const CHAT = {
+    requestId: 'r1',
+    workspaceId: 'a'.repeat(24),
+    documentId: 'b'.repeat(24),
+    question: 'Notice?',
+    history: [{ role: 'user' as const, content: 'Earlier?' }],
+  };
+  const chatDone = {
+    type: 'done',
+    status: 'answered',
+    answer: 'Thirty days [1].',
+    citations: [
+      {
+        marker: 1,
+        documentId: 'b'.repeat(24),
+        pageStart: 2,
+        pageEnd: 2,
+        chunkIndex: 0,
+        quote: 'thirty days',
+        score: 0.8,
+      },
+    ],
+    dropped: [{ marker: 2, reason: 'quote_not_found' }],
+    llmCalled: true,
+    usage: { queryTokens: 5, inputTokens: 900, reasoningTokens: 10, outputTokens: 30 },
+    timings: { firstContentMs: 400, totalMs: 800 },
+  };
+
+  async function collect(client: HttpAiClient, signal = new AbortController().signal) {
+    const events: string[] = [];
+    for await (const event of client.chat(CHAT, signal)) events.push(event.type);
+    return events;
+  }
+
+  it('posts the request with the service key and yields validated events in order', async () => {
+    const seen: Seen = {};
+    const text = line({ type: 'token', text: 'Thirty days [1].' });
+    const client = await serve(
+      200,
+      [
+        line({ type: 'retrieval', chunkCount: 1, topScore: 0.8, threshold: 0.75 }),
+        text.slice(0, 9),
+        text.slice(9),
+        line(chatDone),
+      ],
+      seen,
+    );
+    expect(await collect(client)).toEqual(['retrieval', 'token', 'done']);
+    expect(seen).toMatchObject({ path: '/internal/chat', key: KEY, body: CHAT });
+  });
+
+  it('rejects a citation with a fractional page from the AI service', async () => {
+    const bad = { ...chatDone, citations: [{ ...chatDone.citations[0], pageStart: 2.5 }] };
+    const client = await serve(200, [line(bad)]);
+    await expect(collect(client)).rejects.toBeInstanceOf(AiServiceError);
+  });
+
+  it('turns a non-200 response into an AiServiceError', async () => {
+    const client = await serve(503, ['{}']);
+    await expect(collect(client)).rejects.toBeInstanceOf(AiServiceError);
+  });
+
+  it('stops when the caller aborts', async () => {
+    const client = await serve(200, [line({ type: 'token', text: 'a' }), line(chatDone)]);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(collect(client, controller.signal)).rejects.toThrow();
+  });
+});

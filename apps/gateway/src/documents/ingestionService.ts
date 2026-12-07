@@ -2,7 +2,7 @@ import { DELETE_FAILED_MESSAGE, type DocumentStatus } from '@counselflow/shared'
 import type { Types } from 'mongoose';
 import type { Logger } from 'pino';
 import { AiServiceError, type AiClient, type ProgressEvent } from '../ai/aiClient.js';
-import { DocumentModel, JobModel } from '../models/index.js';
+import { ConversationModel, DocumentModel, JobModel, MessageModel } from '../models/index.js';
 import type { DocumentStorage } from '../storage/documentStorage.js';
 
 /** Statuses an ingestion run may move between; anything else (e.g. `deleting`) stops it. */
@@ -115,6 +115,13 @@ export class IngestionService {
     }
     await this.ai.deleteVectors(workspaceId.toString(), documentId.toString());
     await this.storage.delete(document.storagePath);
+    // SRS-17 / plan D11: the document's conversations and their messages go with it.
+    const conversationIds = (await ConversationModel.distinct('_id', {
+      workspaceId,
+      activeDocumentId: documentId,
+    })) as Types.ObjectId[];
+    await MessageModel.deleteMany({ workspaceId, conversationId: { $in: conversationIds } });
+    await ConversationModel.deleteMany({ workspaceId, activeDocumentId: documentId });
     await DocumentModel.deleteOne({ _id: documentId, workspaceId });
     // The running delete job itself is completed by the worker; only leftovers go.
     await JobModel.deleteMany({ documentId, status: 'queued' });

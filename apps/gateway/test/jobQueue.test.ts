@@ -220,6 +220,9 @@ describe('expire-upload job (C15)', () => {
     const unusedAi = {
       ingest: () => Promise.reject(new Error('not used')),
       deleteVectors: () => Promise.reject(new Error('not used')),
+      chat: () => {
+        throw new Error('not used');
+      },
     };
     const ingestion = new IngestionService(storage, unusedAi, { fileUrlTtlSeconds: 300 }, logger);
     const w = new JobWorker(queue, createJobHandlers(service, ingestion), WORKER_CONFIG, logger);

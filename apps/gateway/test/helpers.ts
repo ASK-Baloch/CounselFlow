@@ -1,4 +1,5 @@
 import type { Express } from 'express';
+import type { AiClient } from '../src/ai/aiClient.js';
 import { createApp, type AppConfig } from '../src/app.js';
 import type { DatabaseStatus } from '../src/db/connection.js';
 import { createLogger } from '../src/lib/logger.js';
@@ -36,6 +37,15 @@ export const testConfig: AppConfig = {
   UPLOAD_EXPIRY_SECONDS: 3600,
   MAX_PENDING_UPLOADS: 5,
   DOWNLOAD_URL_TTL_SECONDS: 300,
+  // Tests inject a fake AI client, so this URL is never called.
+  AI_SERVICE_URL: 'http://ai.test',
+  AI_SERVICE_API_KEY: 'test-service-key-0123456789abcdef0123', // gitleaks:allow
+  AI_INGEST_TIMEOUT_SECONDS: 900,
+  AI_REQUEST_TIMEOUT_SECONDS: 30,
+  CHAT_HISTORY_PAIRS: 4,
+  CHAT_HEARTBEAT_SECONDS: 15,
+  CHAT_STREAM_MAX_SECONDS: 60,
+  CHAT_RATE_LIMIT_PER_MINUTE: 1000,
 };
 
 /** Captures outgoing email in memory; optionally fails, to test UC-04 alternative 4. */
@@ -78,6 +88,7 @@ export function buildTestApp(
   now?: () => Date,
   mailer: Mailer = new InMemoryMailer(),
   storage: DocumentStorage = new MemoryDocumentStorage(),
+  ai?: AiClient,
 ): Express {
   return createApp({
     config: { ...testConfig, ...overrides },
@@ -86,5 +97,6 @@ export function buildTestApp(
     now,
     mailer,
     storage,
+    ai,
   });
 }

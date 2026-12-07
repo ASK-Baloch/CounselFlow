@@ -46,6 +46,12 @@ const JOB_DEAD_RETENTION_DAYS = 30;
 const AI_INGEST_TIMEOUT_SECONDS = 15 * 60;
 const AI_REQUEST_TIMEOUT_SECONDS = 30;
 
+// Phase 3 chat (ADR-010; plan D10, D12). SRS-32: the last 4 question-answer pairs.
+const CHAT_HISTORY_PAIRS = 4;
+const CHAT_HEARTBEAT_SECONDS = 15;
+const CHAT_STREAM_MAX_SECONDS = 60;
+const CHAT_RATE_LIMIT_PER_MINUTE = 10;
+
 const atLeastBytes = (min: number) => (s: string) => Buffer.byteLength(s, 'utf8') >= min;
 
 const envSchema = z
@@ -143,6 +149,16 @@ const envSchema = z
       .int()
       .positive()
       .default(AI_REQUEST_TIMEOUT_SECONDS),
+
+    // Phase 3 grounded chat (ADR-010; plan D10, D12).
+    CHAT_HISTORY_PAIRS: z.coerce.number().int().min(0).default(CHAT_HISTORY_PAIRS),
+    CHAT_HEARTBEAT_SECONDS: z.coerce.number().int().positive().default(CHAT_HEARTBEAT_SECONDS),
+    CHAT_STREAM_MAX_SECONDS: z.coerce.number().int().positive().default(CHAT_STREAM_MAX_SECONDS),
+    CHAT_RATE_LIMIT_PER_MINUTE: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(CHAT_RATE_LIMIT_PER_MINUTE),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.MAIL_TRANSPORT === 'file') {

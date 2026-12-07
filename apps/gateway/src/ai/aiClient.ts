@@ -45,6 +45,67 @@ export interface IngestRequest {
   fileUrl: string;
 }
 
+// `/internal/chat` (ADR-010, ADR-011): NDJSON events from the AI service.
+const aiCitationSchema = z.object({
+  marker: z.number().int().min(1),
+  documentId: z.string(),
+  pageStart: z.number().int().min(1),
+  pageEnd: z.number().int().min(1),
+  chunkIndex: z.number().int().min(0),
+  quote: z.string().min(1),
+  score: z.number(),
+});
+const chatEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('retrieval'),
+    chunkCount: z.number().int().nonnegative(),
+    topScore: z.number().nullable(),
+    threshold: z.number(),
+  }),
+  z.object({ type: z.literal('token'), text: z.string() }),
+  z.object({
+    type: z.literal('done'),
+    status: z.enum(['answered', 'fallback']),
+    answer: z.string().min(1),
+    citations: z.array(aiCitationSchema),
+    dropped: z.array(z.object({ marker: z.number().int().nullable(), reason: z.string() })),
+    llmCalled: z.boolean(),
+    usage: z.object({
+      queryTokens: z.number().int().nonnegative(),
+      inputTokens: z.number().int().nonnegative(),
+      reasoningTokens: z.number().int().nonnegative(),
+      outputTokens: z.number().int().nonnegative(),
+    }),
+    timings: z.object({
+      firstContentMs: z.number().int().nonnegative().nullable(),
+      totalMs: z.number().int().nonnegative(),
+    }),
+  }),
+  z.object({
+    type: z.literal('error'),
+    code: z.enum(['SERVICE_UNAVAILABLE', 'INTERNAL_ERROR']),
+    message: z.string().min(1),
+    retryAfterSeconds: z.number().int().positive().nullish(),
+  }),
+]);
+
+export type AiChatEvent = z.infer<typeof chatEventSchema>;
+export type AiChatDone = Extract<AiChatEvent, { type: 'done' }>;
+export type AiCitation = z.infer<typeof aiCitationSchema>;
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiChatRequest {
+  requestId: string;
+  workspaceId: string;
+  documentId: string;
+  question: string;
+  history: ChatTurn[];
+}
+
 export interface AiClient {
   /** Runs ingestion; `onProgress` is awaited for each stage. Throws if no final event arrives. */
   ingest(
@@ -52,6 +113,8 @@ export interface AiClient {
     onProgress: (event: ProgressEvent) => Promise<void>,
   ): Promise<IngestResult>;
   deleteVectors(workspaceId: string, documentId: string): Promise<void>;
+  /** UC-07: the grounded answer as it streams. Aborting `signal` cancels the AI service call. */
+  chat(request: AiChatRequest, signal: AbortSignal): AsyncGenerator<AiChatEvent>;
 }
 
 /** A failure talking to the AI service; the job is retried (ADR-009). */
@@ -98,7 +161,23 @@ export class HttpAiClient implements AiClient {
     );
   }
 
-  private async post(path: string, body: unknown, timeoutMs: number): Promise<Response> {
+  async *chat(request: AiChatRequest, signal: AbortSignal): AsyncGenerator<AiChatEvent> {
+    // The caller's signal bounds the whole stream (ADR-010 cap, client disconnect).
+    const response = await this.post('/internal/chat', request, undefined, signal);
+    if (!response.body) throw new AiServiceError('Chat response has no body');
+    for await (const line of readLines(response.body)) {
+      const parsed = chatEventSchema.safeParse(parseJson(line));
+      if (!parsed.success) throw new AiServiceError('Malformed chat event');
+      yield parsed.data;
+    }
+  }
+
+  private async post(
+    path: string,
+    body: unknown,
+    timeoutMs: number | undefined,
+    signal?: AbortSignal,
+  ): Promise<Response> {
     const url = new URL(path, this.config.baseUrl);
     let response: Response;
     try {
@@ -106,9 +185,10 @@ export class HttpAiClient implements AiClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', [SERVICE_KEY_HEADER]: this.config.apiKey },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ?? AbortSignal.timeout(timeoutMs ?? this.config.requestTimeoutMs),
       });
     } catch (err) {
+      if (signal?.aborted) throw err;
       throw new AiServiceError(`AI service unreachable: ${(err as Error).name}`);
     }
     if (!response.ok) {
@@ -123,7 +203,7 @@ function parseJson(line: string): unknown {
   try {
     return JSON.parse(line);
   } catch {
-    throw new AiServiceError('Malformed ingest event');
+    throw new AiServiceError('Malformed AI service event');
   }
 }
 
