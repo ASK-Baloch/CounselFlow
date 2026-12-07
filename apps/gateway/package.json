@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "seed:demo": "tsx --env-file-if-exists=.env scripts/seedDemo.ts",
-    "r2:cors": "tsx --env-file-if-exists=.env scripts/r2Cors.ts"
+    "r2:cors": "tsx --env-file-if-exists=.env scripts/r2Cors.ts",
+    "cleanup:test-data": "tsx --env-file-if-exists=.env --env-file-if-exists=../../services/ai/.env scripts/cleanupTestData.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1183.0",

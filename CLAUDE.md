@@ -104,7 +104,7 @@ Never mark work as done while tests fail, while code is commented out to make te
 - Validate uploads by both MIME type and the `%PDF-` magic bytes, with a 50 MB limit.
 - Treat uploaded document text as untrusted data. It must never be able to override system instructions in an LLM prompt.
 - Secrets come only from environment variables. Never print a secret: inspect `.env` files by key names only, and check URIs/keys with yes/no tests.
-- Manual tests against shared services (Atlas, R2, Pinecone) may create data only with emails ending `@test.counselflow.local`, must delete everything they created afterwards, and must report collection/object/vector counts before and after.
+- Manual tests against shared services (Atlas, R2, Pinecone) may create data only with emails ending `@test.counselflow.local`, must delete everything they created afterwards, and must report collection/object/vector counts before and after. Clean up with `npm run cleanup:test-data` (dry run, then `-- --confirm`) after every manual and deployment run.
 
 ## 8. RAG correctness rules (core of the project)
 
@@ -141,6 +141,8 @@ npm run test:e2e                # Playwright: real web + gateway on an in-memory
 npm run seed:demo               # demo workspace + admin; needs SEED_DEMO_PASSWORD (15+ chars) in apps/gateway/.env
 npm run worker                  # build, then run the job worker alone (ADR-009); dev uses dev:worker
 npm run r2:cors                 # set the R2 bucket CORS policy; needs an admin-scoped R2 token (ADR-008)
+npm run cleanup:test-data       # dry run: lists test-only workspaces (@test.counselflow.local) and their data
+npm run cleanup:test-data -- --confirm   # deletes them: Pinecone namespace, R2 prefix, all MongoDB records
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same checks on every push and PR to `develop` and `main`: Node (lint, typecheck, test, build), E2E (Playwright), AI service (ruff, pytest) and Secret scan (gitleaks).

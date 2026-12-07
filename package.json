@@ -26,6 +26,7 @@
     "seed:demo": "npm run seed:demo -w @counselflow/gateway",
     "worker": "npm run build -w @counselflow/shared && npm run build -w @counselflow/gateway && npm run worker -w @counselflow/gateway",
     "r2:cors": "npm run r2:cors -w @counselflow/gateway",
+    "cleanup:test-data": "npm run cleanup:test-data -w @counselflow/gateway --",
     "test:e2e": "npm run build:shared && npm run test:e2e -w @counselflow/web",
     "prepare": "node .husky/install.mjs"
   },
