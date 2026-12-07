@@ -30,6 +30,12 @@ That behaviour is on by default for projects created on or after 6 April 2026. N
 6. **Disconnects.** When the client disconnects, the gateway aborts the AI-service request, the AI service aborts the Groq call, and nothing is saved.
 7. **Verification.** Whether Vercel buffers the proxied stream is verified on the Phase 3 test deployment (plan §7). That deployment runs the gateway and AI service on Render's free tier and the web app on Vercel. If the stream is buffered or cached, a Next.js Route Handler streaming proxy replaces the rewrite for this one path (plan D18). It keeps first-party cookies.
 
+## Amendment (2026-12-08): one open answer per user is per process
+
+The gateway allows one open answer stream per user (plan D12; 409 `CHAT_IN_PROGRESS`). That check is an in-memory set in the gateway process, so it is correct only while one gateway instance runs. That holds for the Phase 3 test deployment, where Render's free tier runs a single instance. With more than one instance, a user could open one stream per instance.
+
+Scaling fix (roadmap, Phase 7): a MongoDB lock with a TTL. Acquire it by inserting `{ userId, expiresAt }` into a collection with a unique index on `userId` and a TTL index on `expiresAt` set just above `CHAT_STREAM_MAX_SECONDS`, and release it when the stream ends. The TTL frees a lock held by a crashed instance. The per-user question rate limit (`express-rate-limit`, in-memory store) has the same per-process scope and would move to a shared store at the same time.
+
 ## Alternatives considered
 
 - **WebSockets (as SRS §4.4 states).** The stream only flows one way, so a socket adds a connection protocol, its own auth handshake, reconnection logic and a separate path past the `/api` rewrite, for no benefit here. Vercel rewrites are documented for HTTP requests. Nothing in the docs covers WebSocket upgrades through an external rewrite.

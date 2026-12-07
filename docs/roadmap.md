@@ -12,6 +12,8 @@ The FYP-2 build roadmap is maintained by the project owner. This file records it
 
 - **Render region: Virginia (US East).** Every Render service (gateway, worker, AI service) for the Phase 3 test deployment and for Phase 7 runs in Virginia (US East), the same region as the Pinecone index (aws us-east-1) and MongoDB Atlas, so retrieval and database calls stay in-region. Owner decision 2026-12-08.
 
+- **Share the chat limits across gateway instances.** "One open answer per user" and the per-user question rate are held in each gateway process's memory (ADR-010 amendment), which is correct only with a single instance (Render free = 1). Before running more than one instance, move the open-answer check to a MongoDB lock with a TTL (unique `userId`, TTL on `expiresAt` just above `CHAT_STREAM_MAX_SECONDS`) and the rate limit to a shared store. Decided 2026-12-08.
+
 - **Re-run the chat streaming checks on the production deployment.** The Phase 3 test deployment (Render free + Vercel) runs the SSE checks in `docs/plans/phase-3-plan.md` §7: no buffering or caching through the Vercel rewrite, behaviour after the first byte, and abort on disconnect. Repeat them on the final hosts, and apply the Route Handler fallback (plan D18) if a host buffers. Decided 2026-12-07.
 
 - **Groq limits for the final demo.** The org limits for `openai/gpt-oss-120b` are 30 RPM, 1K RPD, 8K TPM and 200K TPD (ADR-012), about one question per minute at the measured tokens per question. Before the evaluation demo, decide with these numbers whether the free tier is enough; a paid Groq tier needs the owner's approval (CLAUDE.md §11). Decided 2026-12-07.
