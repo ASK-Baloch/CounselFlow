@@ -1,0 +1,77 @@
+"""Service settings from environment variables (CLAUDE.md §6: thresholds live in config)."""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Self
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.tokenizer import DEFAULT_CACHE_DIR
+
+# ADR-003: llama-text-embed-v2, 1024 dimensions, cosine. Pinecone accepts at most 96 inputs per
+# embed request for this model.
+MAX_EMBED_BATCH = 96
+# Same floor as the gateway's AI_SERVICE_API_KEY check.
+MIN_SERVICE_KEY_BYTES = 32
+MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    log_level: str = "INFO"
+
+    # Plan D11: the gateway's worker sends this as X-Service-Key.
+    ai_service_api_key: SecretStr
+
+    # ADR-003 / plan D2, D3: one schema-based index, one namespace per workspace.
+    pinecone_api_key: SecretStr
+    pinecone_index: str = Field(min_length=1)
+    pinecone_cloud: str = "aws"
+    pinecone_region: str = "us-east-1"
+    embed_model: str = "llama-text-embed-v2"
+    embed_dimension: int = Field(default=1024, gt=0)
+    embed_batch_size: int = Field(default=MAX_EMBED_BATCH, gt=0, le=MAX_EMBED_BATCH)
+    upsert_batch_size: int = Field(default=50, gt=0)
+
+    # Plan D9 / C20: each external call (download, embed, upsert, delete) is retried after these
+    # delays, with a per-request timeout.
+    external_retry_delays_seconds: list[float] = Field(default=[1.0, 2.0, 4.0])
+    external_timeout_seconds: float = Field(default=30.0, gt=0)
+    download_timeout_seconds: float = Field(default=60.0, gt=0)
+    max_document_bytes: int = Field(default=MAX_DOCUMENT_BYTES, gt=0)
+    # Where downloads are written while they are parsed (always removed); None: system temp.
+    ingest_temp_dir: Path | None = None
+
+    # Fetched at setup by scripts.fetch_tokenizer; checked at startup (app.tokenizer).
+    tiktoken_cache_dir: Path = DEFAULT_CACHE_DIR
+
+    # SRS-21: ~512-token chunks with 64-token overlap. Counted with tiktoken cl100k_base as an
+    # approximation of the embedding model's tokenizer (deviation C24).
+    chunk_tokens: int = Field(default=512, gt=0)
+    chunk_overlap_tokens: int = Field(default=64, ge=0)
+    tokenizer_encoding: str = "cl100k_base"
+
+    # SRS-20 header/footer removal: blocks in the top/bottom band of a page whose text repeats on
+    # at least this share of pages (and at least `min_repeat_pages` pages).
+    header_footer_band: float = Field(default=0.08, gt=0, lt=0.5)
+    header_footer_min_share: float = Field(default=0.5, gt=0, le=1)
+    header_footer_min_repeat_pages: int = Field(default=2, ge=2)
+
+    @model_validator(mode="after")
+    def _overlap_smaller_than_chunk(self) -> Self:
+        if self.chunk_overlap_tokens >= self.chunk_tokens:
+            raise ValueError("chunk_overlap_tokens must be smaller than chunk_tokens")
+        return self
+
+    @model_validator(mode="after")
+    def _service_key_long_enough(self) -> Self:
+        if len(self.ai_service_api_key.get_secret_value().encode()) < MIN_SERVICE_KEY_BYTES:
+            raise ValueError(f"AI_SERVICE_API_KEY must be at least {MIN_SERVICE_KEY_BYTES} bytes")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

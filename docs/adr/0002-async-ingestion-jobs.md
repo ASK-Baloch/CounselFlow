@@ -1,6 +1,6 @@
 # ADR-002: Async ingestion jobs
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-009 (durable MongoDB job queue), 2026-12-02
 - **Date:** 2026-11-29
 
 ## Context

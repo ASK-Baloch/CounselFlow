@@ -26,6 +26,22 @@ const EXPECTED_INDEXES: Record<string, IndexInfo[]> = {
     { key: { expiresAt: 1 }, expireAfterSeconds: 0 },
     { key: { userId: 1 } },
   ],
+  // Chapter 3: workspaceId, status (compound with workspaceId), plus the listing order (SRS-15)
+  // and a unique object key (C16).
+  documents: [
+    { key: { _id: 1 } },
+    { key: { workspaceId: 1, status: 1 } },
+    { key: { workspaceId: 1, uploadedAt: -1 } },
+    { key: { storagePath: 1 }, unique: true },
+  ],
+  // ADR-009 / C18: the two claim paths, per-document lookups, and the retention TTL.
+  jobs: [
+    { key: { _id: 1 } },
+    { key: { status: 1, runAfter: 1 } },
+    { key: { status: 1, leaseExpiresAt: 1 } },
+    { key: { documentId: 1 } },
+    { key: { expireAt: 1 }, expireAfterSeconds: 0 },
+  ],
 };
 
 function normalise(indexes: IndexInfo[]): string[] {

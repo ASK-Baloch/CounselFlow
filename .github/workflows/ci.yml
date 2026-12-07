@@ -76,6 +76,8 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+      # The tokenizer vocabulary is fetched and checksum-verified at setup, never at runtime.
+      - run: uv run python -m scripts.fetch_tokenizer
       - run: uv run python -m pytest
 
   secrets:

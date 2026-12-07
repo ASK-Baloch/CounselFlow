@@ -3,6 +3,8 @@ import { createApp, type AppConfig } from '../src/app.js';
 import type { DatabaseStatus } from '../src/db/connection.js';
 import { createLogger } from '../src/lib/logger.js';
 import type { Mailer, PasswordResetEmail } from '../src/mail/mailer.js';
+import type { DocumentStorage } from '../src/storage/documentStorage.js';
+import { MemoryDocumentStorage } from '../src/storage/memoryStorage.js';
 
 export const TEST_WEB_ORIGIN = 'http://localhost:3000';
 // Test-only signing key (deliberately low-entropy and obviously fake; never used outside tests).
@@ -25,6 +27,15 @@ export const testConfig: AppConfig = {
   PASSWORD_RESET_TTL_SECONDS: 30 * 60,
   MAIL_TRANSPORT: 'file',
   DEV_MAIL_DIR: '.dev-mail-test-unused',
+  // Fake R2 settings: tests inject MemoryDocumentStorage, so these never reach the network.
+  R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+  R2_ACCESS_KEY_ID: 'test-access-key',
+  R2_SECRET_ACCESS_KEY: 'test-secret-key', // gitleaks:allow
+  R2_BUCKET: 'counselflow-test',
+  UPLOAD_URL_TTL_SECONDS: 600,
+  UPLOAD_EXPIRY_SECONDS: 3600,
+  MAX_PENDING_UPLOADS: 5,
+  DOWNLOAD_URL_TTL_SECONDS: 300,
 };
 
 /** Captures outgoing email in memory; optionally fails, to test UC-04 alternative 4. */
@@ -66,6 +77,7 @@ export function buildTestApp(
   getDatabaseStatus: () => DatabaseStatus = () => 'up',
   now?: () => Date,
   mailer: Mailer = new InMemoryMailer(),
+  storage: DocumentStorage = new MemoryDocumentStorage(),
 ): Express {
   return createApp({
     config: { ...testConfig, ...overrides },
@@ -73,5 +85,6 @@ export function buildTestApp(
     getDatabaseStatus,
     now,
     mailer,
+    storage,
   });
 }

@@ -33,3 +33,6 @@ yarn-error.log*
 test-results/
 playwright-report/
 .dev-mail-e2e/
+
+# tiktoken vocabulary, fetched at setup by services/ai scripts.fetch_tokenizer
+.tiktoken-cache/

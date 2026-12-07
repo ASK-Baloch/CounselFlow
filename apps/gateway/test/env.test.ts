@@ -6,6 +6,13 @@ const required = {
   MONGODB_DB_NAME: 'counselflow_db',
   WEB_ORIGIN: 'http://localhost:3000',
   JWT_ACCESS_SECRET: 'x'.repeat(48),
+  // Fake test-only values; never real credentials.
+  R2_ACCOUNT_ID: 'test-account',
+  R2_ACCESS_KEY_ID: 'test-access-key-id',
+  R2_SECRET_ACCESS_KEY: 'test-secret', // gitleaks:allow
+  R2_BUCKET: 'counselflow-test-documents',
+  AI_SERVICE_URL: 'http://localhost:8000',
+  AI_SERVICE_API_KEY: 'k'.repeat(43),
 };
 
 describe('loadEnv', () => {
@@ -28,7 +35,35 @@ describe('loadEnv', () => {
       PASSWORD_RESET_TTL_SECONDS: 1800,
       MAIL_TRANSPORT: 'file',
       DEV_MAIL_DIR: '.dev-mail',
+      // ADR-008 / plan D8.
+      UPLOAD_URL_TTL_SECONDS: 600,
+      UPLOAD_EXPIRY_SECONDS: 3600,
+      MAX_PENDING_UPLOADS: 5,
+      DOWNLOAD_URL_TTL_SECONDS: 300,
+      JOB_LEASE_SECONDS: 300,
+      JOB_HEARTBEAT_SECONDS: 60,
+      JOB_POLL_INTERVAL_MS: 2000,
+      JOB_BACKOFF_BASE_SECONDS: 30,
+      JOB_BACKOFF_MAX_SECONDS: 600,
+      JOB_SUCCEEDED_RETENTION_DAYS: 7,
+      JOB_DEAD_RETENTION_DAYS: 30,
+      AI_INGEST_TIMEOUT_SECONDS: 900,
+      AI_REQUEST_TIMEOUT_SECONDS: 30,
     });
+  });
+
+  it('rejects an invalid R2 bucket name', () => {
+    expect(() => loadEnv({ ...required, R2_BUCKET: 'Bad_Bucket' })).toThrow(/R2_BUCKET/);
+  });
+
+  it('rejects an AI service key shorter than 32 bytes', () => {
+    expect(() => loadEnv({ ...required, AI_SERVICE_API_KEY: 'short' })).toThrow(
+      /AI_SERVICE_API_KEY/,
+    );
+  });
+
+  it('rejects an AI service URL that is not http(s)', () => {
+    expect(() => loadEnv({ ...required, AI_SERVICE_URL: 'ftp://ai' })).toThrow(/AI_SERVICE_URL/);
   });
 
   it('refuses the development file mailer in production', () => {

@@ -8,6 +8,9 @@ import { requireAuth } from './auth/requireAuth.js';
 import { userRouter } from './users/userRoutes.js';
 import { UserService } from './users/userService.js';
 import { workspaceRouter } from './workspaces/workspaceRoutes.js';
+import { documentRouter } from './documents/documentRoutes.js';
+import { createDocumentService } from './documents/createDocumentService.js';
+import type { DocumentStorage } from './storage/documentStorage.js';
 import { AccessTokens } from './auth/tokens.js';
 import type { Env } from './config/env.js';
 import type { DatabaseStatus } from './db/connection.js';
@@ -36,6 +39,14 @@ export type AppConfig = Pick<
   | 'PASSWORD_RESET_TTL_SECONDS'
   | 'MAIL_TRANSPORT'
   | 'DEV_MAIL_DIR'
+  | 'R2_ACCOUNT_ID'
+  | 'R2_ACCESS_KEY_ID'
+  | 'R2_SECRET_ACCESS_KEY'
+  | 'R2_BUCKET'
+  | 'UPLOAD_URL_TTL_SECONDS'
+  | 'UPLOAD_EXPIRY_SECONDS'
+  | 'MAX_PENDING_UPLOADS'
+  | 'DOWNLOAD_URL_TTL_SECONDS'
 >;
 
 export interface AppDependencies {
@@ -46,6 +57,8 @@ export interface AppDependencies {
   now?: () => Date;
   /** Injectable mailer for tests; defaults to the transport named by MAIL_TRANSPORT. */
   mailer?: Mailer;
+  /** Injectable document storage for tests; defaults to R2 (ADR-008). */
+  storage?: DocumentStorage;
 }
 
 const SECONDS_PER_MINUTE = 60;
@@ -56,6 +69,7 @@ export function createApp({
   getDatabaseStatus,
   now = () => new Date(),
   mailer,
+  storage,
 }: AppDependencies): Express {
   const app = express();
   app.disable('x-powered-by');
@@ -123,6 +137,8 @@ export function createApp({
   );
   app.use('/api/v1/workspaces', workspaceRouter(authenticated));
   app.use('/api/v1/users', userRouter(new UserService(now), authenticated));
+  const documentService = createDocumentService(config, logger, now, storage);
+  app.use('/api/v1/documents', documentRouter(documentService, authenticated));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));

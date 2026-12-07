@@ -21,6 +21,32 @@ const DEFAULT_DEV_MAIL_DIR = '.dev-mail';
 const MIN_BCRYPT_COST = 12;
 // HS256 keys must carry at least 256 bits of entropy (RFC 7518 §3.2).
 const MIN_JWT_SECRET_BYTES = 32;
+// The gateway → AI service key (Phase 2 D11) is generated as 32 random bytes.
+const MIN_SERVICE_KEY_BYTES = 32;
+// S3/R2 bucket naming: 3–63 lowercase letters, digits and hyphens.
+const BUCKET_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+
+// ADR-008 / plan D8: 10-minute upload URL, sweep after 1 hour, at most 5 pending per user.
+const UPLOAD_URL_TTL_SECONDS = 10 * 60;
+const UPLOAD_EXPIRY_SECONDS = 60 * 60;
+const MAX_PENDING_UPLOADS = 5;
+const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
+// ADR-009: 5-minute lease renewed every minute, poll every 2 s when idle, 30 s × 2ⁿ backoff
+// capped at 10 minutes.
+const JOB_LEASE_SECONDS = 5 * 60;
+const JOB_HEARTBEAT_SECONDS = 60;
+const JOB_POLL_INTERVAL_MS = 2000;
+const JOB_BACKOFF_BASE_SECONDS = 30;
+const JOB_BACKOFF_MAX_SECONDS = 10 * 60;
+// ADR-009 retention: finished jobs are kept for inspection, then removed by a TTL index.
+const JOB_SUCCEEDED_RETENTION_DAYS = 7;
+const JOB_DEAD_RETENTION_DAYS = 30;
+
+// Plan D9: an ingest request streams for the whole pipeline; other AI calls are short.
+const AI_INGEST_TIMEOUT_SECONDS = 15 * 60;
+const AI_REQUEST_TIMEOUT_SECONDS = 30;
+
+const atLeastBytes = (min: number) => (s: string) => Buffer.byteLength(s, 'utf8') >= min;
 
 const envSchema = z
   .object({
@@ -76,6 +102,47 @@ const envSchema = z
     // Only `file` exists until real SMTP is added; it is refused in production below.
     MAIL_TRANSPORT: z.enum(['file']).default('file'),
     DEV_MAIL_DIR: z.string().min(1).default(DEFAULT_DEV_MAIL_DIR),
+
+    // ADR-008: Cloudflare R2 (S3 API). Required: the gateway is the only component with
+    // storage credentials.
+    R2_ACCOUNT_ID: z.string().min(1),
+    R2_ACCESS_KEY_ID: z.string().min(1),
+    R2_SECRET_ACCESS_KEY: z.string().min(1),
+    R2_BUCKET: z.string().regex(BUCKET_NAME_PATTERN, 'must be a valid bucket name'),
+    // ADR-008 / plan D8: upload URL lifetime, sweep age for unconfirmed uploads, pending cap.
+    UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(UPLOAD_URL_TTL_SECONDS),
+    UPLOAD_EXPIRY_SECONDS: z.coerce.number().int().positive().default(UPLOAD_EXPIRY_SECONDS),
+    MAX_PENDING_UPLOADS: z.coerce.number().int().positive().default(MAX_PENDING_UPLOADS),
+    // C16: viewer / AI-service download URLs live for 5 minutes.
+    DOWNLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(DOWNLOAD_URL_TTL_SECONDS),
+    // ADR-009 job queue and worker.
+    JOB_LEASE_SECONDS: z.coerce.number().int().positive().default(JOB_LEASE_SECONDS),
+    JOB_HEARTBEAT_SECONDS: z.coerce.number().int().positive().default(JOB_HEARTBEAT_SECONDS),
+    JOB_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(JOB_POLL_INTERVAL_MS),
+    JOB_BACKOFF_BASE_SECONDS: z.coerce.number().int().positive().default(JOB_BACKOFF_BASE_SECONDS),
+    JOB_BACKOFF_MAX_SECONDS: z.coerce.number().int().positive().default(JOB_BACKOFF_MAX_SECONDS),
+    JOB_SUCCEEDED_RETENTION_DAYS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(JOB_SUCCEEDED_RETENTION_DAYS),
+    JOB_DEAD_RETENTION_DAYS: z.coerce.number().int().positive().default(JOB_DEAD_RETENTION_DAYS),
+
+    // ADR-009 / Phase 2 D11: the worker calls the AI service with this shared key.
+    AI_SERVICE_URL: z.url({ protocol: /^https?$/ }),
+    AI_SERVICE_API_KEY: z.string().refine(atLeastBytes(MIN_SERVICE_KEY_BYTES), {
+      message: `must be at least ${MIN_SERVICE_KEY_BYTES} bytes`,
+    }),
+    AI_INGEST_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(AI_INGEST_TIMEOUT_SECONDS),
+    AI_REQUEST_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(AI_REQUEST_TIMEOUT_SECONDS),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.MAIL_TRANSPORT === 'file') {

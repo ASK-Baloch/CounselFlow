@@ -1,6 +1,6 @@
 # ADR-001: File storage
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-008 (Cloudflare R2), 2026-12-02
 - **Date:** 2026-11-29
 
 ## Context

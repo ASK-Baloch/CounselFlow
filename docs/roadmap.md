@@ -18,4 +18,6 @@ The FYP-2 build roadmap is maintained by the project owner. This file records it
 
 ## Phase 6: administration
 
+- **Delete the Pinecone namespace with the workspace.** Namespaces follow the workspace lifecycle (ADR-009, SRS-11): document deletion keeps the namespace; workspace deletion must remove the namespace (`delete_namespace`) along with the workspace's documents, R2 objects and jobs. Decided 2026-12-05.
+
 - **Revoke sessions immediately when access is withdrawn.** Blocking a user (`users.status = blocked`) must revoke all of that user's sessions, and deactivating a workspace (`workspaces.isActive = false`) must revoke the sessions of every user in it, so access ends at once rather than when the current access token expires (up to 15 minutes). Login and refresh already refuse blocked users and inactive workspaces (slice 1c). Decided 2026-12-01.
