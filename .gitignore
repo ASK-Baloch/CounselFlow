@@ -39,3 +39,4 @@ playwright-report/
 
 # Phase 3 eval raw outputs: contain contract text (plan D14)
 services/ai/eval/out/
+services/ai/eval/review/answer-key-review.md
