@@ -16,6 +16,8 @@ The FYP-2 build roadmap is maintained by the project owner. This file records it
 
 - **Re-run the chat streaming checks on the production deployment.** The Phase 3 test deployment (Render free + Vercel) runs the SSE checks in `docs/plans/phase-3-plan.md` §7: no buffering or caching through the Vercel rewrite, behaviour after the first byte, and abort on disconnect. Repeat them on the final hosts, and apply the Route Handler fallback (plan D18) if a host buffers. Decided 2026-12-07.
 
+- **Production email through an HTTP mail API.** Render free blocks outbound SMTP (ports 25, 465 and 587), so UC-04's reset email needs an HTTP email API, for example Resend or Postmark on a free tier; choose and approve it in Phase 7 (new vendor, CLAUDE.md §2 and §11). Until then the Phase 3 test deployment runs with `MAIL_TRANSPORT=disabled`: forgot-password still answers 202 with the generic message, nothing is sent, the gateway warns at boot and `/health` reports `"mail": "disabled"`. Decided 2026-12-08.
+
 - **Groq limits for the final demo.** The org limits for `openai/gpt-oss-120b` are 30 RPM, 1K RPD, 8K TPM and 200K TPD (ADR-012), about one question per minute at the measured tokens per question. Before the evaluation demo, decide with these numbers whether the free tier is enough; a paid Groq tier needs the owner's approval (CLAUDE.md §11). Decided 2026-12-07.
 
 ## Phase 2: documents and ingestion
