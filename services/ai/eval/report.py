@@ -188,6 +188,30 @@ def correctness_section(
     return [*lines, ""]
 
 
+FAILED_ATTEMPT = re.compile(r"^(\S+?)(?: t=[\d.]+)?: (\w+) \(attempt \d+\)", re.M)
+GAVE_UP = re.compile(r"^\S+(?: t=[\d.]+)?: no answer after retries", re.M)
+
+
+def infrastructure_section(logs: Sequence[str]) -> list[str]:
+    """Pinecone/Groq failures from the run logs (eval/out/*.log). A question run that failed after
+    all retries is re-run before scoring, so it never counts as unanswered or wrong."""
+    text = "\n".join(logs)
+    attempts = FAILED_ATTEMPT.findall(text)
+    codes: dict[str, int] = {}
+    for _, code in attempts:
+        codes[code] = codes.get(code, 0) + 1
+    gave_up = GAVE_UP.findall(text)
+    return [
+        "## Infrastructure failures (not scored)",
+        "",
+        f"- Failed attempts retried by the runner: {len(attempts)} {codes or ''}".rstrip(),
+        f"- Question runs that failed after all retries and were re-run: {len(gave_up)}",
+        "- Every scored question has a completed answer: none of these count as unanswered "
+        "or wrong.",
+        "",
+    ]
+
+
 def drop_reasons(rows: dict[str, dict[str, Any]]) -> dict[str, int]:
     reasons: dict[str, int] = {}
     for row in rows.values():
@@ -249,6 +273,9 @@ def main() -> None:
     calibration = cast(dict[str, Any], read_json(OUT_DIR / "calibration.json"))
     selection = cast(dict[str, Any], read_json(OUT_DIR / "selection.json"))
     rows = answers()
+    unanswered = [q.id for q in questions if "done" not in rows.get(q.id, {})]
+    if unanswered:
+        raise SystemExit(f"re-run eval.answer first; no completed answer for {unanswered}")
     found_path = OUT_DIR / "quote_found.json"
     found = cast(dict[str, Any], read_json(found_path)) if found_path.exists() else {}
     threshold = next((r["retrieval"]["threshold"] for r in rows.values() if "retrieval" in r), None)
@@ -273,6 +300,8 @@ def main() -> None:
         lines.append(f"| {metric} | " + " | ".join(by_split[s][metric] for s in SPLITS) + " |")
     lines += ["", f"Dropped citations by reason: {drop_reasons(rows) or 'none'}", ""]
     lines += correctness_section(questions, rows)
+    logs = [p.read_text(encoding="utf-8", errors="replace") for p in sorted(OUT_DIR.glob("*.log"))]
+    lines += infrastructure_section(logs)
     lines += latency_and_tokens(rows)
     report = "\n".join(lines) + "\n"
     print(report)

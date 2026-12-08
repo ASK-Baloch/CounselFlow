@@ -222,6 +222,23 @@ def test_report_gives_refusal_rates_per_out_of_scope_domain() -> None:
     assert metrics["… off-domain (general questions)"] == "5/5 (100%)"
 
 
+def test_report_counts_infrastructure_retries_and_re_runs_from_the_logs() -> None:
+    select_log = "\n".join(
+        [
+            "t=0.25 c01-q01: answered citations=1 llm=True cached=False spent=2752",
+            "c03-q10: SERVICE_UNAVAILABLE (attempt 1); waiting 60.0s",
+            "c01-q01: SERVICE_UNAVAILABLE (attempt 1); waiting 60.0s",
+            "c01-q01: SERVICE_UNAVAILABLE (attempt 2); waiting 60.0s",
+            "c01-q01: SERVICE_UNAVAILABLE (attempt 3); waiting 60.0s",
+            "c01-q01 t=0.3: no answer after retries; re-run to resume",
+        ]
+    )
+    answer_log = "c02-q04: no answer after retries; re-run to resume"
+    lines = report.infrastructure_section([select_log, answer_log])
+    assert "- Failed attempts retried by the runner: 4 {'SERVICE_UNAVAILABLE': 4}" in lines
+    assert "- Question runs that failed after all retries and were re-run: 2" in lines
+
+
 def graded(verdict: str, answer: str, stated: list[int]) -> grading.Grade:
     return grading.Grade.model_validate(
         {"verdict": verdict, "answerSha256": grading.answer_sha256(answer), "stated": stated}
