@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { gatewayHealthResponseSchema } from '@counselflow/shared';
 import { createErrorHandler } from '../src/middleware/errorHandler.js';
 import { createLogger } from '../src/lib/logger.js';
-import { TEST_WEB_ORIGIN, buildTestApp } from './helpers.js';
+import { AccessTokens } from '../src/auth/tokens.js';
+import { TEST_JWT_SECRET, TEST_WEB_ORIGIN, TestClock, buildTestApp } from './helpers.js';
 
 describe('GET /health', () => {
   it('returns 200 and db "up" when the database is connected', async () => {
@@ -58,6 +59,74 @@ describe('security middleware', () => {
       error: { code: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' },
     });
     expect(res.headers['ratelimit-policy']).toBeDefined();
+  });
+});
+
+describe('two-tier rate limit (deviation C29)', () => {
+  const tokens = new AccessTokens(TEST_JWT_SECRET, 15 * 60, () => new Date());
+  const tokenFor = (sub: string): Promise<string> =>
+    tokens.sign({ sub, wid: 'b'.repeat(24), role: 'standard', sid: 'c'.repeat(24) });
+  const limits = { RATE_LIMIT_MAX: 2, RATE_LIMIT_AUTHENTICATED_MAX: 4 };
+
+  it('counts a signed-in user against the per-user limit, not the per-IP one', async () => {
+    const app = buildTestApp(limits);
+    const auth = `Bearer ${await tokenFor('a'.repeat(24))}`;
+    for (let i = 0; i < 4; i += 1) {
+      await request(app).get('/health').set('Authorization', auth).expect(200);
+    }
+    const blocked = await request(app).get('/health').set('Authorization', auth);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('RATE_LIMITED');
+    // The same IP without a token still has its own full SRS budget.
+    await request(app).get('/health').expect(200);
+    await request(app).get('/health').expect(200);
+    expect((await request(app).get('/health')).status).toBe(429);
+  });
+
+  it('gives each user their own budget', async () => {
+    const app = buildTestApp(limits);
+    const first = `Bearer ${await tokenFor('a'.repeat(24))}`;
+    const second = `Bearer ${await tokenFor('d'.repeat(24))}`;
+    for (let i = 0; i < 4; i += 1) {
+      await request(app).get('/health').set('Authorization', first).expect(200);
+    }
+    await request(app).get('/health').set('Authorization', second).expect(200);
+  });
+
+  it.each([
+    ['a malformed token', 'Bearer not-a-jwt'],
+    ['a token signed with another key', 'other-key'],
+    ['a non-bearer scheme', 'Basic dXNlcjpwYXNz'],
+  ])('keeps %s on the per-IP limit', async (_label, value) => {
+    const app = buildTestApp(limits);
+    const header =
+      value === 'other-key'
+        ? `Bearer ${await new AccessTokens('y'.repeat(48), 900, () => new Date()).sign({
+            sub: 'a'.repeat(24),
+            wid: 'b'.repeat(24),
+            role: 'admin',
+            sid: 'c'.repeat(24),
+          })}`
+        : value;
+    await request(app).get('/health').set('Authorization', header).expect(200);
+    await request(app).get('/health').set('Authorization', header).expect(200);
+    expect((await request(app).get('/health').set('Authorization', header)).status).toBe(429);
+  });
+
+  it('keeps an expired token on the per-IP limit', async () => {
+    const clock = new TestClock();
+    const app = buildTestApp(limits, () => 'up', clock.now);
+    const expired = await new AccessTokens(TEST_JWT_SECRET, 60, clock.now).sign({
+      sub: 'a'.repeat(24),
+      wid: 'b'.repeat(24),
+      role: 'standard',
+      sid: 'c'.repeat(24),
+    });
+    clock.advanceSeconds(120);
+    const auth = `Bearer ${expired}`;
+    await request(app).get('/health').set('Authorization', auth).expect(200);
+    await request(app).get('/health').set('Authorization', auth).expect(200);
+    expect((await request(app).get('/health').set('Authorization', auth)).status).toBe(429);
   });
 });
 

@@ -3,6 +3,8 @@ import { z } from 'zod';
 // SRS §3.4: the API gateway limits each IP to 100 requests per 15-minute window.
 const SRS_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const SRS_RATE_LIMIT_MAX = 100;
+// Deviation C29 (owner decision 2026-12-08): signed-in users, per user per window.
+const AUTHENTICATED_RATE_LIMIT_MAX = 600;
 
 // ADR-007 decisions 2, 3 and 12, and resolution C4.
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
@@ -74,6 +76,12 @@ const envSchema = z
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(SRS_RATE_LIMIT_WINDOW_MS),
     RATE_LIMIT_MAX: z.coerce.number().int().positive().default(SRS_RATE_LIMIT_MAX),
+    // Deviation C29: requests with a valid access token are counted per user, in the same window.
+    RATE_LIMIT_AUTHENTICATED_MAX: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(AUTHENTICATED_RATE_LIMIT_MAX),
 
     JWT_ACCESS_SECRET: z
       .string()

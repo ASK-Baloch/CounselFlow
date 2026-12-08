@@ -9,7 +9,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DocumentLibrary, POLL_INTERVAL_MS } from '@/features/documents/components/DocumentLibrary';
+import { DocumentLibrary } from '@/features/documents/components/DocumentLibrary';
+import { POLL_DELAYS_MS } from '@/features/documents/pollBackoff';
 import { UploadPanel } from '@/features/documents/components/UploadPanel';
 import { UPLOAD_REJECTED_MESSAGE, validateFile } from '@/features/documents/uploadDocument';
 import { setAccessToken } from '@/lib/api/session';
@@ -277,11 +278,38 @@ describe('library (SRS-15, SRS-16, SRS-17)', () => {
       .mockResolvedValue(json(200, listBody([doc({ status: 'ready' })])));
     render(withQuery(<DocumentLibrary />));
     expect(await screen.findByText('Embedding')).toBeInTheDocument();
-    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
+    await act(() => vi.advanceTimersByTimeAsync(POLL_DELAYS_MS[0]));
     expect(await screen.findByText('Ready')).toBeInTheDocument();
     const after = fetchMock.mock.calls.length;
-    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3));
+    await act(() => vi.advanceTimersByTimeAsync(POLL_DELAYS_MS[0] * 3));
     expect(fetchMock.mock.calls.length).toBe(after);
+  });
+
+  it('backs off 3 s → 5 s → 10 s → 30 s while nothing changes, and resets on a change', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    let status: 'embedding' | 'chunking' = 'embedding';
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, listBody([doc({ status })]))));
+    render(withQuery(<DocumentLibrary />));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Each poll happens only once its delay has fully passed.
+    const expectPollAfter = async (delay: number, total: number) => {
+      await act(() => vi.advanceTimersByTimeAsync(delay - 1));
+      expect(fetchMock).toHaveBeenCalledTimes(total - 1);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(fetchMock).toHaveBeenCalledTimes(total);
+    };
+    await expectPollAfter(3_000, 2);
+    await expectPollAfter(5_000, 3);
+    await expectPollAfter(10_000, 4);
+    await expectPollAfter(30_000, 5);
+    await expectPollAfter(30_000, 6);
+
+    // A status change starts again at 3 s.
+    status = 'chunking';
+    await expectPollAfter(30_000, 7);
+    await expectPollAfter(3_000, 8);
   });
 
   it('asks for confirmation before deleting, and shows a refusal', async () => {

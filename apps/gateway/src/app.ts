@@ -4,7 +4,7 @@ import type { GatewayHealthResponse } from '@counselflow/shared';
 import { authRouter } from './auth/authRoutes.js';
 import { AuthService } from './auth/authService.js';
 import { PasswordResetService } from './auth/passwordResetService.js';
-import { requireAuth } from './auth/requireAuth.js';
+import { bearerUserId, requireAuth } from './auth/requireAuth.js';
 import { userRouter } from './users/userRoutes.js';
 import { UserService } from './users/userService.js';
 import { workspaceRouter } from './workspaces/workspaceRoutes.js';
@@ -22,7 +22,7 @@ import type { Mailer } from './mail/mailer.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { sanitizeBody } from './middleware/sanitizeBody.js';
-import { apiRateLimit, corsPolicy, securityHeaders } from './middleware/security.js';
+import { corsPolicy, securityHeaders, tieredRateLimit } from './middleware/security.js';
 
 export type AppConfig = Pick<
   Env,
@@ -31,6 +31,7 @@ export type AppConfig = Pick<
   | 'TRUST_PROXY_HOPS'
   | 'RATE_LIMIT_WINDOW_MS'
   | 'RATE_LIMIT_MAX'
+  | 'RATE_LIMIT_AUTHENTICATED_MAX'
   | 'JWT_ACCESS_SECRET'
   | 'ACCESS_TOKEN_TTL_SECONDS'
   | 'REFRESH_TOKEN_TTL_SECONDS'
@@ -89,10 +90,19 @@ export function createApp({
   app.disable('x-powered-by');
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
 
+  const tokens = new AccessTokens(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS, now);
+
   app.use(securityHeaders());
   app.use(corsPolicy(config.WEB_ORIGIN));
   app.use(requestLogger(logger));
-  app.use(apiRateLimit(config.RATE_LIMIT_WINDOW_MS, config.RATE_LIMIT_MAX));
+  app.use(
+    tieredRateLimit({
+      windowMs: config.RATE_LIMIT_WINDOW_MS,
+      perIpLimit: config.RATE_LIMIT_MAX,
+      perUserLimit: config.RATE_LIMIT_AUTHENTICATED_MAX,
+      identifyUser: (req) => bearerUserId(tokens, req.get('authorization')),
+    }),
+  );
   app.use(express.json());
   app.use(sanitizeBody);
 
@@ -107,7 +117,6 @@ export function createApp({
     res.status(db === 'up' ? 200 : 503).json(body);
   });
 
-  const tokens = new AccessTokens(config.JWT_ACCESS_SECRET, config.ACCESS_TOKEN_TTL_SECONDS, now);
   const authService = new AuthService(
     {
       bcryptCost: config.BCRYPT_COST,

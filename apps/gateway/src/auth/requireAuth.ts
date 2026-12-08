@@ -51,6 +51,22 @@ export function requireAuth(tokens: AccessTokens, now: () => Date): RequestHandl
   };
 }
 
+/**
+ * The user id of a valid bearer access token (signature, issuer, audience, expiry), else null.
+ * Used only to pick the rate-limit tier (deviation C29); requireAuth still checks the session.
+ */
+export async function bearerUserId(
+  tokens: AccessTokens,
+  header: string | undefined,
+): Promise<string | null> {
+  if (!header?.startsWith(BEARER_PREFIX)) return null;
+  try {
+    return (await tokens.verify(header.slice(BEARER_PREFIX.length))).sub;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads the context set by requireAuth; throws if a route forgot to mount requireAuth. */
 export function getAuthContext(res: Response): AuthContext {
   const auth = (res.locals as { auth?: AuthContext }).auth;

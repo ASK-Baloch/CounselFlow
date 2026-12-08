@@ -8,7 +8,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Eye, FileText, Loader2, RotateCcw, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ApiError } from '@/lib/api/client';
 import {
   IN_PROGRESS_STATUSES,
@@ -17,10 +17,14 @@ import {
   listDocuments,
   reprocessDocument,
 } from '../documentsApi';
+import {
+  INITIAL_POLL_STATE,
+  nextPollState,
+  pollDelayMs,
+  statusSignature,
+  type PollState,
+} from '../pollBackoff';
 import { DocumentStatusBadge } from './DocumentStatusBadge';
-
-// C21: while anything is still processing or being deleted, refresh the list every 3 s.
-export const POLL_INTERVAL_MS = 3000;
 
 type SortField = ListDocumentsQuery['sort'];
 const COLUMNS: { field: SortField; label: string }[] = [
@@ -54,13 +58,20 @@ export function DocumentLibrary() {
   const [confirming, setConfirming] = useState<PublicDocument | null>(null);
   const [actionError, setActionError] = useState('');
 
+  // The backoff lives in a ref: refetchInterval runs on every query update, not only new data.
+  const poll = useRef<PollState>(INITIAL_POLL_STATE);
   const list = useQuery({
     queryKey: documentKeys.list(query),
     queryFn: () => listDocuments(query),
-    refetchInterval: (q) =>
-      q.state.data?.documents.some((d) => IN_PROGRESS_STATUSES.has(d.status))
-        ? POLL_INTERVAL_MS
-        : false,
+    refetchInterval: (q) => {
+      const documents = q.state.data?.documents ?? [];
+      if (!documents.some((d) => IN_PROGRESS_STATUSES.has(d.status))) {
+        poll.current = INITIAL_POLL_STATE;
+        return false;
+      }
+      poll.current = nextPollState(poll.current, statusSignature(documents), q.state.dataUpdatedAt);
+      return pollDelayMs(poll.current);
+    },
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: documentKeys.all });
