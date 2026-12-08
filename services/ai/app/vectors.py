@@ -5,6 +5,7 @@ One schema-based index whose only declared field is the dense `embedding`; `docu
 is its own namespace (SRS §3.4), so every call takes the namespace explicitly.
 """
 
+import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
@@ -33,6 +34,8 @@ _TRANSIENT = (
     PineconeTimeoutError,
     PineconeConnectionError,
     httpx.TransportError,
+    # A chat attempt cut off by its own timeout (asyncio.wait_for).
+    TimeoutError,
 )
 
 
@@ -115,6 +118,21 @@ class PineconeVectorStore:
             is_transient=is_transient,
         )
 
+    async def _retry_for_chat(self, what: str, operation: Any) -> Any:
+        """Chat calls (UC-07 alt 4): each attempt is cut off after a short timeout, then retried
+        once. The SDK's embed takes no per-call timeout, so wait_for bounds both calls alike."""
+        timeout = self._settings.chat_retrieval_timeout_seconds
+
+        async def attempt() -> Any:
+            return await asyncio.wait_for(operation(), timeout)
+
+        return await with_retries(
+            attempt,
+            what=what,
+            delays=self._settings.chat_retrieval_retry_delays_seconds,
+            is_transient=is_transient,
+        )
+
     async def embed_passages(self, texts: Sequence[str]) -> Embeddings:
         vectors: list[list[float]] = []
         request_tokens: list[int] = []
@@ -156,7 +174,7 @@ class PineconeVectorStore:
                 },
             )
 
-        result = await self._retry("embed_query", call)
+        result = await self._retry_for_chat("embed_query", call)
         if len(result.data) != 1:
             raise RuntimeError(f"Pinecone returned {len(result.data)} embeddings for 1 query")
         return QueryEmbedding(
@@ -182,7 +200,7 @@ class PineconeVectorStore:
                 # No namespace yet: the workspace has nothing indexed, so nothing can match.
                 return None
 
-        response = await self._retry("search", call)
+        response = await self._retry_for_chat("search", call)
         if response is None:
             return []
         return [

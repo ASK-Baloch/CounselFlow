@@ -53,12 +53,31 @@ _MARKER_GROUP = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 _SPACE_BEFORE_PUNCTUATION = re.compile(r"[ \t]+([.,;:!?)])")
 _DOUBLE_SPACES = re.compile(r"[ \t]{2,}")
 _CODE_FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
+# An omission inside a quote. NFKC (in `normalise`) has already turned "…" into "...".
+_ELLIPSIS = re.compile(r"\s*\.{3,}\s*")
 
 
 def normalise(text: str) -> str:
     """NFKC, soft hyphens removed, typographic quotes and dashes as ASCII, whitespace collapsed."""
     text = unicodedata.normalize("NFKC", text).translate(_QUOTE_CHARS)
     return _WHITESPACE.sub(" ", text).strip()
+
+
+def quote_in_chunk(quote: str, chunk_text: str) -> bool:
+    """ADR-011: the normalised quote is in the chunk verbatim or, when it marks omissions with an
+    ellipsis, every part between them is, in the same order (parts never overlap)."""
+    if quote in chunk_text:
+        return True
+    parts = [part for part in _ELLIPSIS.split(quote) if part]
+    if not parts:
+        return False
+    position = 0
+    for part in parts:
+        found = chunk_text.find(part, position)
+        if found < 0:
+            return False
+        position = found + len(part)
+    return True
 
 
 class SentinelSplitter:
@@ -165,7 +184,7 @@ def validate_citations(
             dropped.append(DroppedCitation(citation.n, "empty_quote", citation.quote))
             continue
         chunk = chunks[citation.n - 1]
-        if quote not in normalise(chunk.text):
+        if not quote_in_chunk(quote, normalise(chunk.text)):
             dropped.append(DroppedCitation(citation.n, "quote_not_found", citation.quote))
             continue
         if (citation.n, quote) in seen:

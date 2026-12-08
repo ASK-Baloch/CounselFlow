@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,7 @@ from app.main import create_app
 from app.messages import AI_UNAVAILABLE_MESSAGE, ANSWER_NOT_FOUND_MESSAGE
 from app.prompt import SENTINEL, SYSTEM_PROMPT, Turn, build_messages, history_turns
 from app.retrieval import RetrievedChunk
+from app.settings import Settings
 from app.vectors import Embeddings, QueryEmbedding, SearchMatch
 from tests.support import TEST_SERVICE_KEY, make_settings
 
@@ -114,6 +116,47 @@ def test_drops_a_citation_that_does_not_map_to_its_chunk(
     kept, dropped = validate_citations([citation], [chunk(TERMINATION), chunk(PAYMENT, 1)])
     assert kept == []
     assert [d.reason for d in dropped] == [reason]
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Either Party may terminate … ninety (90) days' written notice.",
+        "Either Party may terminate...on ninety (90) days",
+        # A leading ellipsis only marks that the quote starts mid-sentence.
+        "... this Agreement on ninety (90) days",
+    ],
+)
+def test_keeps_an_ellipsis_quote_whose_parts_are_in_its_chunk_in_order(quote: str) -> None:
+    kept, dropped = validate_citations([RawCitation(n=1, quote=quote)], [chunk(TERMINATION)])
+    assert [c.marker for c in kept] == [1] and dropped == []
+    # The stored quote is the model's own text, so the viewer highlights each part.
+    assert kept[0].quote == quote
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        # Wrong order.
+        "ninety (90) days' written notice … Either Party may terminate",
+        # A part missing from the chunk.
+        "Either Party may terminate … on sixty (60) days",
+        # Parts from different chunks: the second is in chunk 2, not in the cited chunk 1.
+        "Either Party may terminate … within thirty (30) days of receipt",
+        # The same text twice: parts may not overlap or reuse one occurrence.
+        "Either Party … Either Party",
+        # Nothing but ellipses.
+        "… ...",
+    ],
+)
+def test_drops_an_ellipsis_quote_unless_every_part_is_in_the_same_chunk_in_order(
+    quote: str,
+) -> None:
+    kept, dropped = validate_citations(
+        [RawCitation(n=1, quote=quote)], [chunk(TERMINATION), chunk(PAYMENT, 1)]
+    )
+    assert kept == []
+    assert [d.reason for d in dropped] == ["quote_not_found"]
 
 
 def test_merges_duplicate_citations() -> None:
@@ -355,8 +398,10 @@ class ChatStore:
     def __init__(self, matches: list[SearchMatch]) -> None:
         self.matches = matches
         self.searched: list[tuple[str, str]] = []
+        self.embedded: list[str] = []
 
     async def embed_query(self, text: str) -> QueryEmbedding:
+        self.embedded.append(text)
         return QueryEmbedding(vector=[0.1], tokens=9)
 
     async def search_document(
@@ -411,7 +456,7 @@ def stored_match(text: str, index: int, score: float) -> SearchMatch:
 
 
 def post_chat(
-    store: ChatStore, model: ScriptedModel, **overrides: Any
+    store: ChatStore, model: ScriptedModel, settings: Settings | None = None, **overrides: Any
 ) -> tuple[int, list[dict[str, Any]]]:
     body = {
         "requestId": "req-1",
@@ -421,7 +466,7 @@ def post_chat(
         "history": [],
         **overrides,
     }
-    app = create_app(make_settings(), store, chat_model=model)  # type: ignore[arg-type]
+    app = create_app(settings or make_settings(), store, chat_model=model)  # type: ignore[arg-type]
     with TestClient(app) as client:
         response = client.post("/internal/chat", json=body, headers=KEY)
         events = [json.loads(line) for line in response.text.splitlines() if line]
@@ -544,6 +589,70 @@ def test_history_reaches_the_model_as_turns_before_the_question() -> None:
     post_chat(ChatStore([stored_match(TERMINATION, 0, 0.9)]), model, history=history)
     roles = [m["role"] for m in model.calls[0]]
     assert roles == ["system", "user", "assistant", "user"]
+
+
+def test_a_first_question_is_retrieved_on_its_own() -> None:
+    store = ChatStore([stored_match(TERMINATION, 0, 0.9)])
+    post_chat(store, ScriptedModel([ANSWER_NOT_FOUND_MESSAGE]))
+    assert store.embedded == ["How can the agreement be terminated?"]
+
+
+def test_a_follow_up_is_retrieved_with_the_previous_user_question_but_answered_alone() -> None:
+    """Plan D10 amended: retrieval = current question + previous user question, no extra call."""
+    store = ChatStore([stored_match(TERMINATION, 0, 0.9)])
+    model = ScriptedModel([ANSWER_NOT_FOUND_MESSAGE])
+    history = [
+        {"role": "user", "content": "Who are the parties?"},
+        {"role": "assistant", "content": "Acme and Beta [1]."},
+        {"role": "user", "content": "  What is the notice period for termination?  "},
+        {"role": "assistant", "content": "Ninety days [1]."},
+    ]
+    post_chat(store, model, question="And for breach?", history=history)
+    assert store.embedded == ["And for breach?\nWhat is the notice period for termination?"]
+    # One LLM call, and the prompt's question is the user's question alone.
+    assert len(model.calls) == 1
+    assert model.calls[0][-1]["content"].endswith("Question: And for breach?")
+
+
+def test_a_follow_up_still_sends_only_the_last_four_pairs_to_the_model() -> None:
+    model = ScriptedModel([ANSWER_NOT_FOUND_MESSAGE])
+    history = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"turn {i}"} for i in range(12)
+    ]
+    store = ChatStore([stored_match(TERMINATION, 0, 0.9)])
+    post_chat(store, model, question="And then?", history=history)
+    sent = [m["content"] for m in model.calls[0][1:-1]]
+    assert sent == [f"turn {i}" for i in range(4, 12)]
+    assert store.embedded == ["And then?\nturn 10"]
+
+
+def test_a_hanging_retrieval_ends_with_service_unavailable_by_the_deadline() -> None:
+    """UC-07 alt 4: the chat error must arrive within 5 s, whatever Pinecone does."""
+
+    class HangingStore(ChatStore):
+        async def embed_query(self, text: str) -> QueryEmbedding:
+            await asyncio.sleep(30)
+            raise AssertionError("unreachable")
+
+    settings = make_settings(chat_retrieval_deadline_seconds=0.2)
+    started = time.perf_counter()
+    _, events = post_chat(HangingStore([]), ScriptedModel([]), settings=settings)
+    assert time.perf_counter() - started < 2
+    assert [(e["type"], e["code"]) for e in events] == [("error", "SERVICE_UNAVAILABLE")]
+
+
+def test_the_default_chat_retrieval_budget_fits_the_uc07_five_seconds() -> None:
+    settings = Settings(
+        _env_file=None,
+        ai_service_api_key=TEST_SERVICE_KEY,
+        pinecone_api_key="test-pinecone-key",  # gitleaks:allow
+        pinecone_index="test-index",
+        groq_api_key="test-groq-key",  # gitleaks:allow
+        groq_model="test-model",
+    )
+    assert settings.chat_retrieval_timeout_seconds == 2.0
+    assert settings.chat_retrieval_retry_delays_seconds == [0.25]
+    assert settings.chat_retrieval_deadline_seconds < 5
 
 
 def test_groq_unavailable_ends_with_the_uc07_message_and_the_retry_hint() -> None:

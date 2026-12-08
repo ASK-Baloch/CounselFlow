@@ -17,6 +17,7 @@ def make_settings(**overrides: object) -> Settings:
         # Retries without waiting.
         "external_retry_delays_seconds": [0.0, 0.0, 0.0],
         "chat_retry_delays_seconds": [0.0, 0.0],
+        "chat_retrieval_retry_delays_seconds": [0.0],
     }
     values.update(overrides)
     # _env_file=None: tests never read services/ai/.env.

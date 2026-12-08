@@ -36,6 +36,15 @@ The gateway allows one open answer stream per user (plan D12; 409 `CHAT_IN_PROGR
 
 Scaling fix (roadmap, Phase 7): a MongoDB lock with a TTL. Acquire it by inserting `{ userId, expiresAt }` into a collection with a unique index on `userId` and a TTL index on `expiresAt` set just above `CHAT_STREAM_MAX_SECONDS`, and release it when the stream ends. The TTL frees a lock held by a crashed instance. The per-user question rate limit (`express-rate-limit`, in-memory store) has the same per-process scope and would move to a shared store at the same time.
 
+## Amendment (2026-12-08): chat retrieval fails within 5 seconds
+
+In the 3i eval, one question waited 82.7 s: the question's embed call failed with connection errors and then a 30 s timeout. These are the ingestion retry settings (deviation C20), which are too slow for UC-07 alt 4.
+
+- **Chat calls.** In the AI service, the question's embed call and the document search each get `CHAT_RETRIEVAL_TIMEOUT_SECONDS` (default 2) per attempt and one retry after `CHAT_RETRIEVAL_RETRY_DELAYS_SECONDS` (default `[0.25]`).
+  - Each attempt is bounded with `asyncio.wait_for`, because the Pinecone SDK's `embed` takes no per-call timeout. A timed-out attempt counts as transient.
+- **Deadline.** The whole retrieval, including the index lookup on first use, also runs under `CHAT_RETRIEVAL_DEADLINE_SECONDS` (default 4.5). When it passes, the stream ends with the UC-07 `error` event (`SERVICE_UNAVAILABLE`) and nothing is saved.
+- **Ingestion is unchanged.** Passage embeds, upserts and deletes keep `EXTERNAL_TIMEOUT_SECONDS` (30) and `EXTERNAL_RETRY_DELAYS_SECONDS` (`[1, 2, 4]`).
+
 ## Alternatives considered
 
 - **WebSockets (as SRS §4.4 states).** The stream only flows one way, so a socket adds a connection protocol, its own auth handshake, reconnection logic and a separate path past the `/api` rewrite, for no benefit here. Vercel rewrites are documented for HTTP requests. Nothing in the docs covers WebSocket upgrades through an external rewrite.

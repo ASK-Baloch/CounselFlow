@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -120,6 +121,82 @@ def test_search_retries_a_transient_failure() -> None:
     store = PineconeVectorStore(make_settings(), FakeClient(documents))  # type: ignore[arg-type]
     assert len(asyncio.run(store.search_document(NAMESPACE, DOC, [0.1], 5))) == 1
     assert len(documents.searches) == 2
+
+
+class SlowInference(FakeInference):
+    """Embeds after `delays[i]` seconds on call i (the last delay repeats)."""
+
+    def __init__(self, delays: list[float]) -> None:
+        super().__init__()
+        self.delays = delays
+        # Counted when the attempt starts: a timed-out attempt never returns.
+        self.attempts = 0
+
+    async def embed(self, *, model: str, inputs: list[str], parameters: dict[str, Any]) -> Any:
+        delay = self.delays[min(self.attempts, len(self.delays) - 1)]
+        self.attempts += 1
+        await asyncio.sleep(delay)
+        return await super().embed(model=model, inputs=inputs, parameters=parameters)
+
+
+class SlowDocuments(FakeDocuments):
+    def __init__(self, delays: list[float]) -> None:
+        super().__init__([stored(0.9)])
+        self.delays = delays
+        self.attempts = 0
+
+    async def search(self, **kwargs: Any) -> Any:
+        delay = self.delays[min(self.attempts, len(self.delays) - 1)]
+        self.attempts += 1
+        await asyncio.sleep(delay)
+        return await super().search(**kwargs)
+
+
+# UC-07 alt 4, scaled down: 50 ms per attempt and one retry.
+CHAT_TIMEOUTS = {
+    "chat_retrieval_timeout_seconds": 0.05,
+    "chat_retrieval_retry_delays_seconds": [0.0],
+}
+HANG = 5.0
+
+
+def slow_store(inference: FakeInference, documents: FakeDocuments) -> PineconeVectorStore:
+    client = FakeClient(documents)
+    client.inference = inference
+    return PineconeVectorStore(make_settings(**CHAT_TIMEOUTS), client)  # type: ignore[arg-type]
+
+
+def test_a_query_embed_that_hangs_once_is_retried() -> None:
+    inference = SlowInference([HANG, 0.0])
+    store = slow_store(inference, FakeDocuments([]))
+    assert asyncio.run(store.embed_query("q")).tokens == 7
+    assert inference.attempts == 2
+
+
+def test_a_query_embed_that_keeps_hanging_fails_after_one_retry() -> None:
+    inference = SlowInference([HANG])
+    store = slow_store(inference, FakeDocuments([]))
+    started = time.perf_counter()
+    with pytest.raises(TimeoutError):
+        asyncio.run(store.embed_query("q"))
+    assert time.perf_counter() - started < 1
+    assert inference.attempts == 2
+
+
+def test_a_search_that_keeps_hanging_fails_after_one_retry() -> None:
+    documents = SlowDocuments([HANG])
+    store = slow_store(FakeInference(), documents)
+    with pytest.raises(TimeoutError):
+        asyncio.run(store.search_document(NAMESPACE, DOC, [0.1], 5))
+    assert documents.attempts == 2
+
+
+def test_ingestion_embeds_keep_their_longer_timeout_and_retries() -> None:
+    # Slower than a chat attempt is allowed to be, yet ingestion waits for it.
+    inference = SlowInference([0.2])
+    store = slow_store(inference, FakeDocuments([]))
+    assert len(asyncio.run(store.embed_passages(["a", "b"])).vectors) == 2
+    assert inference.attempts == 1
 
 
 def test_a_workspace_without_a_namespace_has_no_matches() -> None:

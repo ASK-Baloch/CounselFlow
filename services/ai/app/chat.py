@@ -5,6 +5,7 @@ streamed answer text → citation validation → `done` with the canonical answe
 citations, token usage and timings. A Groq failure ends with `error`; the gateway saves nothing.
 """
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -120,6 +121,17 @@ class ChatErrorEvent(CamelModel):
 ChatEvent = RetrievalEvent | TokenEvent | ChatDoneEvent | ChatErrorEvent
 
 
+def retrieval_query(question: str, history: list[HistoryTurn]) -> str:
+    """Plan D10 (amended 2026-12-08): a follow-up such as "and how much notice?" names nothing to
+    search for, so retrieval embeds the question followed by the previous user question. No extra
+    LLM call; generation still sees the last pairs as conversation turns."""
+    previous = next((t.content for t in reversed(history) if t.role == "user"), "").strip()
+    if not previous:
+        return question
+    # History is bounded loosely here; a question is never longer than this (SRS-25).
+    return f"{question}\n{previous[:MAX_QUESTION_LENGTH]}"
+
+
 def _ms(since: float) -> int:
     return round((time.perf_counter() - since) * 1000)
 
@@ -143,14 +155,16 @@ async def run_chat(
 ) -> AsyncIterator[ChatEvent]:
     started = time.perf_counter()
     try:
-        retrieval = await retrieve(
-            store,
-            settings,
-            namespace=body.workspace_id,
-            document_id=body.document_id,
-            question=body.question,
-            request_id=body.request_id,
-        )
+        # UC-07 alt 4: the error must reach the user within 5 s, whatever Pinecone does.
+        async with asyncio.timeout(settings.chat_retrieval_deadline_seconds):
+            retrieval = await retrieve(
+                store,
+                settings,
+                namespace=body.workspace_id,
+                document_id=body.document_id,
+                question=retrieval_query(body.question, body.history),
+                request_id=body.request_id,
+            )
     except Exception as exc:
         logger.exception(
             "Retrieval failed",

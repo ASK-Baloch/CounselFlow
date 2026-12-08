@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     # the SRS's 0.75 rejected every in-scope eval question.
     retrieval_top_k: int = Field(default=5, gt=0)
     similarity_threshold: float = Field(default=0.35, ge=-1, le=1)
+    # UC-07 alt 4: a failing chat retrieval must end with the error within 5 s, so the question's
+    # embed and search each get short attempts and one retry (ingestion keeps the longer
+    # `external_*` values above), and the whole retrieval has a hard deadline under 5 s.
+    chat_retrieval_timeout_seconds: float = Field(default=2.0, gt=0)
+    chat_retrieval_retry_delays_seconds: list[float] = Field(default=[0.25])
+    chat_retrieval_deadline_seconds: float = Field(default=4.5, gt=0)
 
     # ADR-012: Groq generation. The model ID always comes from the environment (no default).
     groq_api_key: SecretStr
