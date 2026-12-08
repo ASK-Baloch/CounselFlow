@@ -45,8 +45,11 @@ def selection_section(selection: dict[str, Any]) -> list[str]:
     lines = [
         "## Threshold selection (end to end, calibration half only)",
         "",
-        f"Rule: {selection['rule']}. **Chosen: {selection['chosen']}** "
-        f"({selection['llmCalls']} LLM calls, {selection['tokens']:,} Groq tokens).",
+        f"Rule: {selection['rule']}. **Chosen: {selection['chosen']}**.",
+        "",
+        f"LLM calls: {selection['llmCallsRequested']} needed across the candidates, "
+        f"{selection['llmCallsMade']} sent to Groq, {selection['llmCallsSavedByCache']} answered "
+        f"from the memo cache; {selection['tokensSpent']:,} Groq tokens spent.",
         "",
         "| t | in scope answered with a validated citation | out of scope refused | correct |",
         "| --- | --- | --- | --- |",
@@ -160,9 +163,11 @@ def drop_reasons(rows: dict[str, dict[str, Any]]) -> dict[str, int]:
 
 def latency_and_tokens(rows: dict[str, dict[str, Any]]) -> list[str]:
     llm = [r for r in rows.values() if r.get("done", {}).get("llmCalled")]
+    # A replayed answer (eval.llm_cache) has no real Groq latency, so only live calls are timed.
+    live = [r for r in llm if not r.get("cached")]
     gated = [r for r in rows.values() if "done" in r and not r["done"]["llmCalled"]]
-    first = [r["done"]["timings"]["firstContentMs"] for r in llm]
-    total = [r["done"]["timings"]["totalMs"] for r in llm]
+    first = [r["done"]["timings"]["firstContentMs"] for r in live]
+    total = [r["done"]["timings"]["totalMs"] for r in live]
     gated_total = [r["done"]["timings"]["totalMs"] for r in gated]
     usage = [r["done"]["usage"] for r in llm]
 
@@ -176,17 +181,25 @@ def latency_and_tokens(rows: dict[str, dict[str, Any]]) -> list[str]:
         values = [u[key] for u in usage]
         return f"mean {sum(values) / len(values):.0f}, max {max(values)}" if values else "n/a"
 
-    totals = [u["inputTokens"] + u["reasoningTokens"] + u["outputTokens"] for u in usage]
+    # Tokens actually sent to Groq in this run: live calls only (replays cost nothing).
+    totals = [
+        r["done"]["usage"]["inputTokens"]
+        + r["done"]["usage"]["reasoningTokens"]
+        + r["done"]["usage"]["outputTokens"]
+        for r in live
+    ]
     return [
         "## Latency (AI service, from request to …) and tokens",
         "",
-        f"- First content token (LLM called, n={len(first)}): {stats(first)}",
-        f"- Full answer (LLM called): {stats(total)}",
+        f"- LLM answers: {len(llm)}, of which {len(llm) - len(live)} replayed from the eval "
+        "cache (same input as a selection call; not timed)",
+        f"- First content token (live LLM calls, n={len(first)}): {stats(first)}",
+        f"- Full answer (live LLM calls): {stats(total)}",
         f"- Fallback without LLM (n={len(gated_total)}): {stats(gated_total)}",
         f"- Input tokens per question: {tokens('inputTokens')}",
         f"- Reasoning tokens per question: {tokens('reasoningTokens')}",
         f"- Output tokens per question: {tokens('outputTokens')}",
-        f"- Total Groq tokens: {sum(totals)} over {len(totals)} LLM calls "
+        f"- Groq tokens spent by the answer run: {sum(totals)} over {len(totals)} live calls "
         f"(mean {sum(totals) / len(totals):.0f})"
         if totals
         else "- Total Groq tokens: 0",

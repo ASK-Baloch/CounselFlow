@@ -3,6 +3,8 @@
 from collections import Counter
 from typing import Any
 
+import pytest
+
 from eval import select_threshold as select
 from eval.common import (
     in_answer_order,
@@ -99,32 +101,43 @@ def test_the_3i_retrieval_only_rule_still_computes_for_comparison() -> None:
     assert counts["outOfScopeRefused"] == counts["outOfScope"]
 
 
-def test_end_to_end_candidates_cover_0_25_to_0_45() -> None:
-    assert select.candidates(0.05) == [0.25, 0.3, 0.35, 0.4, 0.45]
-    assert len(select.candidates(0.01)) == 21
+def test_end_to_end_candidates_are_0_25_to_0_45_in_steps_of_0_05() -> None:
+    assert select.CANDIDATES == (0.25, 0.30, 0.35, 0.40, 0.45)
 
 
-def test_one_llm_run_covers_every_threshold_that_gives_the_same_chunks() -> None:
+def test_the_split_is_grouped_and_balanced() -> None:
+    """Owner decision 2026-12-08: each follow-up sits in its parent's half, and each half keeps
+    the same in-scope and out-of-scope counts per contract as before the regrouping."""
     questions = load_questions()
-    parent = next(q for q in questions if q.id == "c01-q02")
-    child = next(q for q in questions if q.id == "c01-q09")
-    assert child.follows_up == parent.id
-    scores = {parent.id: [0.50, 0.33, 0.28], child.id: [0.41, 0.40]}
-    keys = select.run_keys([child, parent], scores, [0.25, 0.30, 0.35, 0.40, 0.45])
-    assert keys[parent.id] == {
-        0.25: (3, None),
-        0.30: (2, None),
-        0.35: (1, None),
-        0.40: (1, None),
-        0.45: (1, None),
+    by_id = {q.id: q for q in questions}
+    for q in questions:
+        if q.follows_up:
+            assert by_id[q.follows_up].split == q.split, q.id
+    counts = Counter((q.split, q.in_scope) for q in questions)
+    assert counts == {
+        ("calibration", True): 23,
+        ("calibration", False): 8,
+        ("heldout", True): 22,
+        ("heldout", False): 7,
     }
-    # A follow-up's history is its parent's answer at the same t, so the parent's run is part of
-    # its key: 0.25 and 0.30 see the same two chunks but a different parent answer.
-    assert keys[child.id][0.25] == (2, (3, None))
-    assert keys[child.id][0.30] == (2, (2, None))
-    assert keys[child.id][0.45] == (0, (1, None))
-    distinct = {k for per_t in keys.values() for k in per_t.values()}
-    assert len(distinct) == 3 + 4
+    for contract in {q.contract for q in questions}:
+        per_half = Counter(q.split for q in questions if q.contract == contract)
+        assert sorted(per_half.values()) == [5, 7], contract
+    # The selection accepts the real set and refuses a follow-up whose parent is in the other half.
+    assert all(q.split == "calibration" for q in select.calibration_questions(questions))
+    child = next(q for q in questions if q.follows_up and q.split == "calibration")
+    moved = by_id[child.follows_up].model_copy(update={"split": "heldout"})
+    with pytest.raises(ValueError, match="other half"):
+        select.calibration_questions([moved if q.id == moved.id else q for q in questions])
+
+
+def test_call_counts_use_distinct_llm_inputs_so_a_resumed_run_counts_right() -> None:
+    def row(key: str | None) -> dict[str, Any]:
+        return {"cacheKey": key, "done": {"llmCalled": key is not None}}
+
+    rows = [row("a"), row("a"), row("b"), row(None), row("a")]
+    requested, made, tokens = select.call_counts(rows, {"a": 2_000, "b": 2_500}.__getitem__)
+    assert (requested, made, tokens) == (4, 2, 4_500)
 
 
 def test_an_outcome_is_correct_only_when_the_user_gets_the_right_kind_of_reply() -> None:
@@ -159,19 +172,6 @@ def test_selection_takes_the_most_correct_outcomes_and_breaks_ties_upwards() -> 
     # A tie goes to the higher threshold.
     outcomes[in_scope.id][0.35] = True
     assert select.choose([in_scope, out_scope], outcomes, grid)[0] == 0.35
-
-
-def test_only_calibration_outcomes_are_scored_and_held_out_parents_are_context_only() -> None:
-    questions = load_questions()
-    every = {q.id: q for q in questions}
-    scored = select.scored_questions(questions)
-    assert scored and all(q.split == "calibration" for q in scored)
-    runs_for = select.with_context_parents(scored, every)
-    extra = [q for q in runs_for if q.split != "calibration"]
-    # Exactly the held-out parents of calibration follow-ups, nothing else from that half.
-    assert {q.id for q in extra} == {
-        q.follows_up for q in scored if q.follows_up and every[q.follows_up].split != "calibration"
-    }
 
 
 def test_retrieval_metrics_count_hits_by_page() -> None:

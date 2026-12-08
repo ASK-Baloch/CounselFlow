@@ -55,13 +55,19 @@ Run on Atlas, R2, Pinecone and Groq against the 5 eval contracts (367 chunks), i
 
 Approved by the owner after reviewing 3i. The retrieval-only rule above counts a question as passing when its top-1 score clears t, but users get the end-to-end outcome. In 3i, 5 in-scope questions that cleared the gate still ended in the fallback, and 3 out-of-scope questions that cleared it were refused by the model. The selection rule therefore changes. The 0.35 result above stands until the rerun replaces it.
 
-- **Candidates.** t = 0.25 to 0.45. The step is 0.05 by default (5 candidates); 0.01 (21 candidates) is a run option.
+- **Candidates.** t = 0.25, 0.30, 0.35, 0.40 and 0.45 (owner decision: step 0.05).
 - **Outcome per question and t (calibration half only):**
   - in scope: correct when the answer is `answered` with at least one validated citation (ADR-011);
   - out of scope: correct when it ends in the fallback, at the gate or by the model's reply.
 - **Rule.** Choose the candidate with the most correct calibration outcomes. Ties go to the higher t, which means fewer LLM calls and fewer out-of-scope answers.
 - **The held-out half is never used to choose.** It is reported once, at the chosen value.
-  - Four of the five follow-ups are in a different half from their parent. A held-out parent of a calibration follow-up is answered only to give the follow-up its history (SRS-32); its outcome is not scored.
-- **Cost control.** The chunks the model sees at t are the top-k candidates scoring at least t, always a prefix of one ranked list. So one LLM call per distinct prefix covers every t that gives it. Follow-ups also key on their parent's prefix.
+- **Grouped split** (owner decision 2026-12-08). Each follow-up is in the same half as its parent, so a follow-up's history never comes from the other half.
+  - Four follow-ups moved to their parent's half. One single-fact question of the same contract moved the other way for each, so every contract keeps the same in-scope and out-of-scope counts in each half.
+  - Calibration has 23 in scope and 8 out of scope; held-out has 22 and 7.
+- **Cost control: memoised LLM calls** (`services/ai/eval/llm_cache.py`). The key is the exact model input: system prompt (the prompt version), history, the numbered context chunks with pages and text, and the question, with the random nonce masked. It also includes the model ID and the generation settings.
+  - The chunks the model sees at t are the top-k candidates scoring at least t, so thresholds that give a question the same chunks, with the same history, reuse one call.
+  - A hit replays the recorded answer. This does not rely on Groq repeating itself at temperature 0, which it does not guarantee.
+  - The answer run at the chosen value reuses the selection's calibration answers. Its report times only live calls.
+  - The selection reports how many calls the cache saved, counted as distinct inputs, so the count stays correct across a resumed run.
   - Each call runs the service's own `run_chat` in-process with the threshold overridden: the same retrieval, prompt, validation and fallback as production.
   - Tool: `services/ai/eval/select_threshold.py`. The retrieval-only sweep still reports the gate table and hit rates, and shows the old rule's choice for comparison.
