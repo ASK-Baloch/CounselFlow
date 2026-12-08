@@ -24,6 +24,7 @@ from eval.common import (
     rate,
     read_json,
 )
+from eval.grading import RUBRIC, check_grades, correctness, load_grades
 
 MARKER = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]")
 SPLITS = ("calibration", "heldout", "all")
@@ -138,9 +139,16 @@ def answer_metrics(
         and done[q.id]["dropped"]
     ]
     follow_ups = [q for q in answered if q.follows_up]
+
+    def refused(domain: str) -> str:
+        group = [q for q in out_scope if q.oos_domain == domain]
+        return rate(sum(q in oos_fallback for q in group), len(group))
+
     return {
         "In-scope answer rate": rate(len(answered), len(in_scope)),
         "Out-of-scope fallback correct": rate(len(oos_fallback), len(out_scope)),
+        "… near-domain (contract questions this contract does not answer)": refused("near"),
+        "… off-domain (general questions)": refused("off"),
         "… of which by the threshold (no LLM call)": rate(len(oos_by_gate), len(oos_fallback)),
         "Citation page-hit rate (answered in scope)": rate(len(page_hit), len(answered)),
         "Quote-validated rate (model citations kept)": rate(kept, kept + dropped),
@@ -151,6 +159,33 @@ def answer_metrics(
         ),
         "Follow-ups answered": rate(len(follow_ups), sum(1 for q in in_scope if q.follows_up)),
     }
+
+
+def correctness_section(
+    questions: Sequence[Question], rows: dict[str, dict[str, Any]]
+) -> list[str]:
+    grades = load_grades()
+    if not grades:
+        return [
+            "## Answer correctness (key facts)",
+            "",
+            "Not graded yet (no eval/grades.json).",
+            "",
+        ]
+    done = {qid: row["done"] for qid, row in rows.items() if "done" in row}
+    check_grades(questions, grades, done)
+    lines = [
+        "## Answer correctness (key facts)",
+        "",
+        f"Rubric: {RUBRIC} Grades: `eval/grades.json`.",
+        "",
+        "| Metric (in scope) | calibration | held-out | all |",
+        "| --- | --- | --- | --- |",
+    ]
+    by_split = {s: correctness(in_split(questions, s), grades) for s in SPLITS}
+    for metric in by_split["all"]:
+        lines.append(f"| {metric} | " + " | ".join(by_split[s][metric] for s in SPLITS) + " |")
+    return [*lines, ""]
 
 
 def drop_reasons(rows: dict[str, dict[str, Any]]) -> dict[str, int]:
@@ -237,6 +272,7 @@ def main() -> None:
     for metric in by_split["all"]:
         lines.append(f"| {metric} | " + " | ".join(by_split[s][metric] for s in SPLITS) + " |")
     lines += ["", f"Dropped citations by reason: {drop_reasons(rows) or 'none'}", ""]
+    lines += correctness_section(questions, rows)
     lines += latency_and_tokens(rows)
     report = "\n".join(lines) + "\n"
     print(report)

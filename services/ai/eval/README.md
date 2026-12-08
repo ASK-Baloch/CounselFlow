@@ -9,6 +9,7 @@ ADR-005 amendment and Phase 3 plan §5: the threshold calibration and the end-to
 | `contracts.json` | yes | The five eval contracts: file name, page count and public SEC EDGAR source URL |
 | `questions.json` | yes | 60 questions with split, scope, expected pages, key facts and follow-up links |
 | `*.py`, `../../../apps/web/scripts/evalQuoteFound.mts` | yes | The pipeline below |
+| `grades.json` | yes | Hand grades of the in-scope answers: verdict, stated key-fact indices, answer hash (no contract text) |
 | `results/phase3-<date>.md` | yes | Aggregated metrics only |
 | `out/` | **no** | Raw outputs (answers, model quotes): they contain contract text |
 
@@ -33,9 +34,10 @@ Steps 4 and 5 run the service's own chat code in-process (`eval/runner.py`). Onl
    - Re-running resumes where the last run stopped.
    - Diagnostics are on, so dropped citations carry the model's quote. They go into `out/`, never into the service logs.
 6. **Check quotes on the text layer**, from the repo root: `npx tsx apps/web/scripts/evalQuoteFound.mts`.
-7. **Build the report:** `python -m eval.report`. It writes `results/phase3-<date>.md`.
-8. **Clean up**, from the repo root: `npm run cleanup:test-data`, then `npm run cleanup:test-data -- --confirm`.
+7. **Grade the in-scope answers** against `keyFacts` by hand in `grades.json` (rubric in `eval/grading.py`). Each grade names the stated key facts by index and carries the SHA-256 of the answer it grades; the report refuses ungraded answers and grades from another run.
+8. **Build the report:** `python -m eval.report`. It writes `results/phase3-<date>.md`.
+9. **Clean up**, from the repo root: `npm run cleanup:test-data`, then `npm run cleanup:test-data -- --confirm`.
 
 ## Ground truth
 
-The questions, expected pages and key facts were drafted from the contracts on 2026-12-08. The owner's review of them is still pending. The split is grouped: each follow-up is in the same half as its parent (ADR-005 amendment). Expected pages are 1-based PDF pages. A citation or retrieved chunk counts as a hit when its page range overlaps them.
+The questions, expected pages and key facts were drafted from the contracts on 2026-12-08. The same day an independent reviewer checked each one against the PDFs (PyMuPDF text per page; the review stays local in `review/` because it quotes the contracts) and the owner approved the fixes. Out-of-scope questions carry `oosDomain`: `near` for a contract question this contract does not answer (an absent clause or another contract's terms), `off` for a general question; the report gives refusal rates for each. The split is grouped: each follow-up is in the same half as its parent (ADR-005 amendment). Expected pages are 1-based PDF pages. A citation or retrieved chunk counts as a hit when its page range overlaps them.

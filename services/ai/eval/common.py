@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 EVAL_DIR = Path(__file__).resolve().parent
 # Raw outputs (answers, quotes) contain contract text: kept out of git (eval/out/ is ignored).
@@ -19,6 +19,9 @@ CONTRACTS_DIR = Path(
 )
 
 Split = Literal["calibration", "heldout"]
+# Out of scope only. near: a contract question this contract does not answer (an absent clause or
+# another contract's terms: hard negatives); off: a general question (owner decision 2026-12-08).
+OosDomain = Literal["near", "off"]
 
 
 class Contract(BaseModel):
@@ -39,6 +42,15 @@ class Question(BaseModel):
     expected_pages: list[int] = Field(alias="expectedPages")
     key_facts: list[str] = Field(alias="keyFacts")
     follows_up: str | None = Field(default=None, alias="followsUp")
+    oos_domain: OosDomain | None = Field(default=None, alias="oosDomain")
+    # A grading caveat, e.g. a provision redacted in the public filing.
+    note: str | None = None
+
+    @model_validator(mode="after")
+    def _domain_only_out_of_scope(self) -> "Question":
+        if self.in_scope == (self.oos_domain is not None):
+            raise ValueError(f"{self.id}: oosDomain is required out of scope and only there")
+        return self
 
 
 def load_contracts() -> list[Contract]:

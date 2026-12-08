@@ -5,8 +5,10 @@ from typing import Any
 
 import pytest
 
+from eval import grading, report
 from eval import select_threshold as select
 from eval.common import (
+    Question,
     in_answer_order,
     load_contracts,
     load_questions,
@@ -172,6 +174,86 @@ def test_selection_takes_the_most_correct_outcomes_and_breaks_ties_upwards() -> 
     # A tie goes to the higher threshold.
     outcomes[in_scope.id][0.35] = True
     assert select.choose([in_scope, out_scope], outcomes, grid)[0] == 0.35
+
+
+def test_out_of_scope_questions_are_tagged_near_or_off_domain() -> None:
+    """Owner decision 2026-12-08: absent clauses and other contracts' terms are near-domain."""
+    questions = load_questions()
+    assert all(q.oos_domain is None for q in questions if q.in_scope)
+    domain = {q.id: q.oos_domain for q in questions if not q.in_scope}
+    kind = {q.id: q.kind for q in questions if not q.in_scope}
+    assert all(domain[i] == ("off" if kind[i] == "general" else "near") for i in domain)
+    counts = Counter((q.split, q.oos_domain) for q in questions if not q.in_scope)
+    assert counts == {
+        ("calibration", "near"): 6,
+        ("calibration", "off"): 2,
+        ("heldout", "near"): 4,
+        ("heldout", "off"): 3,
+    }
+    first = questions[0].model_dump(by_alias=True)
+    with pytest.raises(ValueError, match="oosDomain"):
+        Question.model_validate({**first, "oosDomain": "near"})
+    with pytest.raises(ValueError, match="oosDomain"):
+        Question.model_validate({**first, "inScope": False, "oosDomain": None})
+
+
+def test_report_gives_refusal_rates_per_out_of_scope_domain() -> None:
+    questions = load_questions()
+    out_scope = [q for q in questions if not q.in_scope]
+    rows = {
+        q.id: {
+            "done": {
+                # Every off-domain question refused, one near-domain question answered.
+                "status": "answered" if q.id == "c01-q10" else "fallback",
+                "llmCalled": False,
+                "citations": [],
+                "dropped": [],
+                "answer": "",
+            }
+        }
+        for q in out_scope
+    }
+    metrics = report.answer_metrics(out_scope, rows, {})
+    assert metrics["… near-domain (contract questions this contract does not answer)"] == (
+        "9/10 (90%)"
+    )
+    assert metrics["… off-domain (general questions)"] == "5/5 (100%)"
+
+
+def graded(verdict: str, answer: str, stated: list[int]) -> grading.Grade:
+    return grading.Grade.model_validate(
+        {"verdict": verdict, "answerSha256": grading.answer_sha256(answer), "stated": stated}
+    )
+
+
+def test_grades_must_match_this_runs_answers_and_the_key() -> None:
+    questions = [q for q in load_questions() if q.id in ("c01-q01", "c01-q02")]
+    done = {
+        "c01-q01": {"status": "answered", "answer": "President and CEO, reporting to the Board."},
+        "c01-q02": {"status": "fallback", "answer": "not found"},
+    }
+    grades = {
+        "c01-q01": graded("correct", done["c01-q01"]["answer"], [0, 1]),
+        "c01-q02": graded("fallback", "not found", []),
+    }
+    grading.check_grades(questions, grades, done)
+    assert grading.correctness(questions, grades) == {
+        "Correct (all key facts, no contradiction)": "1/2 (50%)",
+        "Partial": "0/2 (0%)",
+        "Wrong": "0/2 (0%)",
+        "Fallback (not answered)": "1/2 (50%)",
+        "Key facts stated (all in-scope key facts)": "2/3 (67%)",
+    }
+    stale = {**grades, "c01-q01": graded("correct", "an older answer", [0, 1])}
+    with pytest.raises(ValueError, match="different answer"):
+        grading.check_grades(questions, stale, done)
+    incomplete = {**grades, "c01-q01": graded("correct", done["c01-q01"]["answer"], [0])}
+    with pytest.raises(ValueError, match="every key fact"):
+        grading.check_grades(questions, incomplete, done)
+    with pytest.raises(ValueError, match="not graded"):
+        grading.check_grades(questions, {"c01-q02": grades["c01-q02"]}, done)
+    with pytest.raises(ValueError, match="partial needs"):
+        graded("partial", "x", [])
 
 
 def test_retrieval_metrics_count_hits_by_page() -> None:
