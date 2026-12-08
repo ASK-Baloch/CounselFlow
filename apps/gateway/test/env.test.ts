@@ -75,6 +75,15 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...required, NODE_ENV: 'production' })).toThrow(/MAIL_TRANSPORT/);
   });
 
+  it('allows a disabled mail transport in production (3j test deployment)', () => {
+    const env = loadEnv({ ...required, NODE_ENV: 'production', MAIL_TRANSPORT: 'disabled' });
+    expect(env.MAIL_TRANSPORT).toBe('disabled');
+  });
+
+  it('rejects an unknown mail transport', () => {
+    expect(() => loadEnv({ ...required, MAIL_TRANSPORT: 'smtp' })).toThrow(/MAIL_TRANSPORT/);
+  });
+
   it('rejects a JWT secret shorter than 32 bytes', () => {
     expect(() => loadEnv({ ...required, JWT_ACCESS_SECRET: 'too-short' })).toThrow(
       /JWT_ACCESS_SECRET/,

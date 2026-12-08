@@ -17,7 +17,7 @@ import type { DocumentStorage } from './storage/documentStorage.js';
 import { AccessTokens } from './auth/tokens.js';
 import type { Env } from './config/env.js';
 import type { DatabaseStatus } from './db/connection.js';
-import { FileMailer } from './mail/fileMailer.js';
+import { createMailer } from './mail/createMailer.js';
 import type { Mailer } from './mail/mailer.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
@@ -75,8 +75,6 @@ export interface AppDependencies {
   ai?: AiClient;
 }
 
-const SECONDS_PER_MINUTE = 60;
-
 export function createApp({
   config,
   logger,
@@ -112,6 +110,7 @@ export function createApp({
       status: db === 'up' ? 'ok' : 'degraded',
       service: 'gateway',
       db,
+      mail: config.MAIL_TRANSPORT,
     };
     // 503 lets the host's health check take a gateway without a database out of rotation.
     res.status(db === 'up' ? 200 : 503).json(body);
@@ -136,12 +135,7 @@ export function createApp({
       ttlSeconds: config.PASSWORD_RESET_TTL_SECONDS,
       resetPageUrl: `${config.WEB_ORIGIN}/reset-password`,
     },
-    mailer ??
-      new FileMailer(
-        config.DEV_MAIL_DIR,
-        Math.round(config.PASSWORD_RESET_TTL_SECONDS / SECONDS_PER_MINUTE),
-        now,
-      ),
+    mailer ?? createMailer(config, logger, now),
     logger,
     now,
   );

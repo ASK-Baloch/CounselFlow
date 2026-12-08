@@ -21,23 +21,23 @@ describe('healthResponseSchema', () => {
 });
 
 describe('gatewayHealthResponseSchema', () => {
-  it('accepts ok/up and degraded/down payloads', () => {
+  const base = { status: 'ok', service: 'gateway', db: 'up', mail: 'file' };
+
+  it('accepts ok/up and degraded/down payloads, with either mail transport', () => {
+    expect(gatewayHealthResponseSchema.safeParse(base).success).toBe(true);
     expect(
-      gatewayHealthResponseSchema.safeParse({ status: 'ok', service: 'gateway', db: 'up' }).success,
+      gatewayHealthResponseSchema.safeParse({ ...base, status: 'degraded', db: 'down' }).success,
     ).toBe(true);
-    expect(
-      gatewayHealthResponseSchema.safeParse({ status: 'degraded', service: 'gateway', db: 'down' })
-        .success,
-    ).toBe(true);
+    expect(gatewayHealthResponseSchema.safeParse({ ...base, mail: 'disabled' }).success).toBe(true);
   });
 
   it('rejects a missing or unknown db status', () => {
-    expect(
-      gatewayHealthResponseSchema.safeParse({ status: 'ok', service: 'gateway' }).success,
-    ).toBe(false);
-    expect(
-      gatewayHealthResponseSchema.safeParse({ status: 'ok', service: 'gateway', db: 'maybe' })
-        .success,
-    ).toBe(false);
+    expect(gatewayHealthResponseSchema.safeParse({ ...base, db: undefined }).success).toBe(false);
+    expect(gatewayHealthResponseSchema.safeParse({ ...base, db: 'maybe' }).success).toBe(false);
+  });
+
+  it('rejects a missing or unknown mail transport', () => {
+    expect(gatewayHealthResponseSchema.safeParse({ ...base, mail: undefined }).success).toBe(false);
+    expect(gatewayHealthResponseSchema.safeParse({ ...base, mail: 'smtp' }).success).toBe(false);
   });
 });

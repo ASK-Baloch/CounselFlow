@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mailTransportSchema } from '@counselflow/shared';
 
 // SRS §3.4: the API gateway limits each IP to 100 requests per 15-minute window.
 const SRS_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
@@ -113,8 +114,9 @@ const envSchema = z
       .int()
       .positive()
       .default(PASSWORD_RESET_TTL_SECONDS),
-    // Only `file` exists until real SMTP is added; it is refused in production below.
-    MAIL_TRANSPORT: z.enum(['file']).default('file'),
+    // `file` is the development outbox, refused in production below. `disabled` sends nothing
+    // (Phase 3 test deployment: Render free blocks SMTP; a real mail API is chosen in Phase 7).
+    MAIL_TRANSPORT: mailTransportSchema.default('file'),
     DEV_MAIL_DIR: z.string().min(1).default(DEFAULT_DEV_MAIL_DIR),
 
     // ADR-008: Cloudflare R2 (S3 API). Required: the gateway is the only component with

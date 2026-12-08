@@ -15,7 +15,14 @@ describe('GET /health', () => {
       status: 'ok',
       service: 'gateway',
       db: 'up',
+      mail: 'file',
     });
+  });
+
+  it('reports a disabled mail transport so it cannot go unnoticed', async () => {
+    const res = await request(buildTestApp({ MAIL_TRANSPORT: 'disabled' })).get('/health');
+    expect(res.status).toBe(200);
+    expect(gatewayHealthResponseSchema.parse(res.body).mail).toBe('disabled');
   });
 
   it('returns 503 and db "down" when the database is unavailable', async () => {
@@ -25,6 +32,7 @@ describe('GET /health', () => {
       status: 'degraded',
       service: 'gateway',
       db: 'down',
+      mail: 'file',
     });
   });
 });

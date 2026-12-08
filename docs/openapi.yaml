@@ -640,11 +640,17 @@ components:
   schemas:
     GatewayHealth:
       type: object
-      required: [status, service, db]
+      required: [status, service, db, mail]
       properties:
         status: { type: string, enum: [ok, degraded] }
         service: { type: string, const: gateway }
         db: { type: string, enum: [up, down] }
+        mail:
+          type: string
+          enum: [file, disabled]
+          description: >-
+            Mail transport. `disabled` means password reset emails are not sent (Phase 3 test
+            deployment, owner decision 2026-12-08); it does not change `status`.
 
     RegisterRequest:
       type: object

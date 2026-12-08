@@ -4,6 +4,8 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { REFRESH_COOKIE_NAME } from '../src/auth/cookies.js';
 import { hashToken } from '../src/auth/tokens.js';
+import { createLogger } from '../src/lib/logger.js';
+import { DisabledMailer } from '../src/mail/disabledMailer.js';
 import {
   PasswordResetTokenModel,
   SessionModel,
@@ -82,6 +84,20 @@ describe('POST /api/v1/auth/forgot-password (UC-04)', { timeout: RESET_TEST_TIME
     expect(res.body).toEqual({ message: FORGOT_PASSWORD_MESSAGE });
     expect(mailer.sent).toHaveLength(0);
     expect(await PasswordResetTokenModel.countDocuments()).toBe(0);
+  });
+
+  it('keeps the 202 contract when the mail transport is disabled (3j test deployment)', async () => {
+    const disabled = buildTestApp(
+      { MAIL_TRANSPORT: 'disabled' },
+      () => 'up',
+      clock.now,
+      new DisabledMailer(createLogger('silent')),
+    );
+    for (const email of [EMAIL, 'nobody@khanco.example']) {
+      const res = await request(disabled).post('/api/v1/auth/forgot-password').send({ email });
+      expect(res.status).toBe(202);
+      expect(res.body).toEqual({ message: FORGOT_PASSWORD_MESSAGE });
+    }
   });
 
   it('matches the email case-insensitively', async () => {
