@@ -96,6 +96,9 @@ async def run() -> None:
     runner = EvalRunner()
     rows: list[dict[str, Any]] = []
     try:
+        await runner.warm_up(
+            workspace_id=state["workspaceId"], document_id=state["documents"][questions[0].contract]
+        )
         for t in CANDIDATES:
             answers: dict[str, dict[str, Any]] = {}
             for q in in_answer_order(questions):

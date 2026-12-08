@@ -1,11 +1,13 @@
 """Slice 3i: the eval set's shape and the calibration maths (plan §5)."""
 
+import asyncio
 from collections import Counter
 from typing import Any
 
 import pytest
 
 from eval import grading, report
+from eval import runner as runner_module
 from eval import select_threshold as select
 from eval.common import (
     Question,
@@ -254,6 +256,37 @@ def test_grades_must_match_this_runs_answers_and_the_key() -> None:
         grading.check_grades(questions, {"c01-q02": grades["c01-q02"]}, done)
     with pytest.raises(ValueError, match="partial needs"):
         graded("partial", "x", [])
+
+
+class ColdStore:
+    """Times out `cold` times, then answers, like a cold Pinecone client."""
+
+    def __init__(self, cold: int) -> None:
+        self.cold = cold
+        self.calls = 0
+
+    async def embed_query(self, text: str) -> Any:
+        self.calls += 1
+        if self.calls <= self.cold:
+            raise TimeoutError
+        return type("Q", (), {"vector": [0.0]})()
+
+    async def search_document(self, *args: Any) -> list[Any]:
+        return []
+
+
+def test_the_runner_warms_pinecone_up_before_the_first_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "WARM_UP_PAUSE_SECONDS", 0.0)
+    runner = runner_module.EvalRunner.__new__(runner_module.EvalRunner)
+    warm = ColdStore(cold=3)
+    runner.store = warm  # type: ignore[assignment]  # a fake store for this test
+    asyncio.run(runner.warm_up(workspace_id="w", document_id="d"))
+    assert warm.calls == 4
+    runner.store = ColdStore(cold=runner_module.WARM_UP_ATTEMPTS)  # type: ignore[assignment]
+    with pytest.raises(RuntimeError, match="did not answer"):
+        asyncio.run(runner.warm_up(workspace_id="w", document_id="d"))
 
 
 def test_retrieval_metrics_count_hits_by_page() -> None:

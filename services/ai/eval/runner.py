@@ -26,6 +26,9 @@ ESTIMATED_TOKENS = 2_700
 WINDOW_SECONDS = 60.0
 MAX_ATTEMPTS = 3
 CACHE_FILE = OUT_DIR / "llm_cache.jsonl"
+WARM_UP_ATTEMPTS = 10
+WARM_UP_PAUSE_SECONDS = 2.0
+WARM_UP_QUERY = "warm-up"
 
 
 class BudgetReachedError(Exception):
@@ -57,6 +60,21 @@ class EvalRunner:
         self.store = PineconeVectorStore(self.settings)
         self.model = CachedChatModel(GroqChatModel(self.settings), self.settings, CACHE_FILE)
         self.pacer = Pacer()
+
+    async def warm_up(self, *, workspace_id: str, document_id: str) -> None:
+        """Open the Pinecone connection before the first measured question. A cold client's first
+        calls can exceed the chat path's 2 s timeout (measured 2026-12-08: three timeouts, then
+        0.3-1.5 s), and each cancelled attempt discards the half-open connection, so the run would
+        fail on question one. The throwaway calls use the production timeouts unchanged."""
+        for attempt in range(1, WARM_UP_ATTEMPTS + 1):
+            try:
+                query = await self.store.embed_query(WARM_UP_QUERY)
+                await self.store.search_document(workspace_id, document_id, query.vector, 1)
+                return
+            except (TimeoutError, OSError) as exc:
+                print(f"warm-up attempt {attempt}: {type(exc).__name__}")
+                await asyncio.sleep(WARM_UP_PAUSE_SECONDS)
+        raise RuntimeError("Pinecone did not answer within the chat timeout; try again later")
 
     def spent_today(self) -> int:
         return self.model.tokens_spent_since(DAY_SECONDS)

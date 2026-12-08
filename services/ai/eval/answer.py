@@ -41,6 +41,9 @@ async def run(threshold: float) -> None:
     done = load_answers()
     runner = EvalRunner()
     try:
+        await runner.warm_up(
+            workspace_id=state["workspaceId"], document_id=state["documents"][questions[0].contract]
+        )
         for q in in_answer_order(questions):
             if q.id in done:
                 continue
