@@ -2,7 +2,7 @@ import { HeadObjectCommand, NotFound, S3Client } from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';
 import { documentObjectKey } from '../src/storage/documentStorage.js';
 import { MemoryDocumentStorage } from '../src/storage/memoryStorage.js';
-import { documentBucketCorsRules } from '../src/storage/r2Cors.js';
+import { corsOrigins, documentBucketCorsRules } from '../src/storage/r2Cors.js';
 import { R2DocumentStorage, createR2Client } from '../src/storage/r2Storage.js';
 
 const WORKSPACE_ID = '665f1c2a9b1e8a0012345678';
@@ -76,6 +76,32 @@ describe('documentBucketCorsRules (ADR-008)', () => {
         MaxAgeSeconds: 3600,
       },
     ]);
+  });
+});
+
+describe('corsOrigins (r2:cors origin list)', () => {
+  it('falls back to WEB_ORIGIN when R2_CORS_ORIGINS is unset or blank', () => {
+    expect(corsOrigins(undefined, 'http://localhost:3000')).toEqual(['http://localhost:3000']);
+    expect(corsOrigins('  ', 'http://localhost:3000')).toEqual(['http://localhost:3000']);
+  });
+
+  it('accepts a comma-separated list, trims, drops a trailing slash and de-duplicates', () => {
+    expect(
+      corsOrigins(
+        'http://localhost:3000, https://counselflow.vercel.app/ ,http://localhost:3000',
+        'http://unused',
+      ),
+    ).toEqual(['http://localhost:3000', 'https://counselflow.vercel.app']);
+  });
+
+  it.each([
+    ['a path', 'https://counselflow.vercel.app/login'],
+    ['a wildcard', 'https://*.vercel.app'],
+    ['another scheme', 'ftp://files.example'],
+    ['no scheme', 'counselflow.vercel.app'],
+    ['an empty entry', 'http://localhost:3000,'],
+  ])('rejects %s', (_label, value) => {
+    expect(() => corsOrigins(value, 'http://localhost:3000')).toThrow(/origin/);
   });
 });
 

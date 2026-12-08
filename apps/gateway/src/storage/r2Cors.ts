@@ -22,6 +22,30 @@ export function documentBucketCorsRules(allowedOrigins: string[]): CORSRule[] {
   ];
 }
 
+/**
+ * The origins for `npm run r2:cors`: R2_CORS_ORIGINS (comma-separated) when set, else WEB_ORIGIN.
+ * Development and the Phase 3 test deployment share one bucket, so the policy must list both
+ * origins at once (the script replaces the whole policy). Each entry must be a bare http(s)
+ * origin: a path, wildcard or typo would silently break uploads, so it fails here instead.
+ */
+export function corsOrigins(list: string | undefined, fallback: string): string[] {
+  const entries = (list?.trim() ? list.split(',') : [fallback]).map((s) => s.trim());
+  const origins = entries.map((entry) => {
+    let url: URL;
+    try {
+      url = new URL(entry);
+    } catch {
+      throw new Error(`Not a valid origin: "${entry}"`);
+    }
+    const bare = url.origin === entry.replace(/\/$/, '');
+    if (!['http:', 'https:'].includes(url.protocol) || !bare || entry.includes('*')) {
+      throw new Error(`Not a bare http(s) origin: "${entry}"`);
+    }
+    return url.origin;
+  });
+  return [...new Set(origins)];
+}
+
 /** Replaces the bucket's CORS policy and reads it back. */
 export async function applyDocumentBucketCors(
   client: S3Client,
