@@ -38,6 +38,29 @@ describe('findQuote (ADR-011 viewer highlight)', () => {
     expect(findQuote(['Either party may terminate'], 'EITHER PARTY')).toBeNull();
   });
 
+  it('highlights each part of a quote with omissions, in order, even inside one item', () => {
+    const items = [
+      'This Agreement is by and between Acme Inc., a Texas corporation with',
+      'offices in Austin, and Beta Ltd. ("Supplier").',
+    ];
+    const ranges = findQuote(items, 'by and between Acme Inc. … and Beta Ltd. ("Supplier")');
+    expect(highlighted(items, ranges)).toEqual([
+      'by and between Acme Inc.',
+      'and Beta Ltd. ("Supplier")',
+    ]);
+    expect(findQuote(items, 'This Agreement...a Texas corporation')).toEqual([
+      { item: 0, start: 0, end: 14 },
+      { item: 0, start: 44, end: 63 },
+    ]);
+  });
+
+  it('does not match a quote with omissions whose parts are out of order or missing', () => {
+    const items = ['This Agreement is by and between Acme Inc. and Beta Ltd.'];
+    expect(findQuote(items, 'Beta Ltd. … Acme Inc.')).toBeNull();
+    expect(findQuote(items, 'Acme Inc. … Gamma Ltd.')).toBeNull();
+    expect(findQuote(items, '…')).toBeNull();
+  });
+
   it('returns null when the quote is not on the page (the page jump is the fallback)', () => {
     expect(findQuote(['Governing Law. New York.'], 'Either party may terminate')).toBeNull();
     expect(findQuote(['anything'], '   ')).toBeNull();

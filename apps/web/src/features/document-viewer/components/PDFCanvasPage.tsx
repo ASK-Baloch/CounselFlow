@@ -3,8 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist';
 import { findQuote } from '../quoteMatch';
 import type { ViewerTarget } from '../stores/useDocumentViewerStore';
-
-const HIGHLIGHT_CLASS = 'cf-quote-highlight';
+import { clearHighlights, highlight } from '../textHighlight';
 
 export type QuoteState = 'found' | 'not-found';
 
@@ -80,12 +79,16 @@ export function PDFCanvasPage({
       onQuote?.(pageNumber, 'not-found', null);
       return;
     }
-    let first: HTMLElement | null = null;
+    // A quote with omissions can put several ranges in one text div.
+    const byItem = new Map<number, [number, number][]>();
     for (const { item, start, end } of ranges) {
+      byItem.set(item, [...(byItem.get(item) ?? []), [start, end]]);
+    }
+    let first: HTMLElement | null = null;
+    for (const [item, spans] of byItem) {
       const div = divs[item];
       if (!div) continue;
-      const mark = highlight(div, start, end);
-      first ??= mark;
+      first ??= highlight(div, spans)[0] ?? null;
     }
     onQuote?.(pageNumber, 'found', first);
   }, [textLayer, target, jumpId, pageNumber, onQuote]);
@@ -115,21 +118,4 @@ export function PDFCanvasPage({
       </div>
     </div>
   );
-}
-
-/** Wraps characters [start, end) of a text-layer span in a highlight mark. */
-function highlight(div: HTMLElement, start: number, end: number): HTMLElement {
-  const text = div.textContent ?? '';
-  const mark = document.createElement('mark');
-  mark.className = HIGHLIGHT_CLASS;
-  mark.textContent = text.slice(start, end);
-  div.replaceChildren(text.slice(0, start), mark, text.slice(end));
-  return mark;
-}
-
-function clearHighlights(container: HTMLElement): void {
-  for (const mark of container.querySelectorAll(`mark.${HIGHLIGHT_CLASS}`)) {
-    const span = mark.parentElement;
-    if (span) span.textContent = span.textContent ?? '';
-  }
 }
