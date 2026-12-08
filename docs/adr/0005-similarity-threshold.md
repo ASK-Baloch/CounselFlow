@@ -50,3 +50,18 @@ Run on Atlas, R2, Pinecone and Groq against the 5 eval contracts (367 chunks), i
 - **Retrieval (in scope):**
   - Calibration: hit@1 16/23, hit@5 20/23, MRR 0.76.
   - Held-out: hit@1 15/22, hit@5 21/22, MRR 0.79.
+
+## Amendment (2026-12-08): select by end-to-end outcome
+
+Approved by the owner after reviewing 3i. The retrieval-only rule above counts a question as passing when its top-1 score clears t, but users get the end-to-end outcome. In 3i, 5 in-scope questions that cleared the gate still ended in the fallback, and 3 out-of-scope questions that cleared it were refused by the model. The selection rule therefore changes. The 0.35 result above stands until the rerun replaces it.
+
+- **Candidates.** t = 0.25 to 0.45. The step is 0.05 by default (5 candidates); 0.01 (21 candidates) is a run option.
+- **Outcome per question and t (calibration half only):**
+  - in scope: correct when the answer is `answered` with at least one validated citation (ADR-011);
+  - out of scope: correct when it ends in the fallback, at the gate or by the model's reply.
+- **Rule.** Choose the candidate with the most correct calibration outcomes. Ties go to the higher t, which means fewer LLM calls and fewer out-of-scope answers.
+- **The held-out half is never used to choose.** It is reported once, at the chosen value.
+  - Four of the five follow-ups are in a different half from their parent. A held-out parent of a calibration follow-up is answered only to give the follow-up its history (SRS-32); its outcome is not scored.
+- **Cost control.** The chunks the model sees at t are the top-k candidates scoring at least t, always a prefix of one ranked list. So one LLM call per distinct prefix covers every t that gives it. Follow-ups also key on their parent's prefix.
+  - Each call runs the service's own `run_chat` in-process with the threshold overridden: the same retrieval, prompt, validation and fallback as production.
+  - Tool: `services/ai/eval/select_threshold.py`. The retrieval-only sweep still reports the gate table and hit rates, and shows the old rule's choice for comparison.

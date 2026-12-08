@@ -4,9 +4,11 @@
     python -m eval.sweep --reuse    # recalibrates from eval/out/sweep.json
 
 For each question: embed (input_type=query) and search the contract's top-k chunks in the eval
-workspace's namespace, with no threshold, and record every candidate's score and page range.
-Calibration: t from 0.30 to 0.90 in steps of 0.01 over each question's top-1 score; choose the
-highest t whose in-scope pass rate on the calibration half is at least 0.90.
+workspace's namespace, with no threshold, and record every candidate's score and page range. A
+follow-up is retrieved with its parent's question too, exactly as the service does (plan D10).
+The gate table covers t from 0.25 to 0.90 over each question's top-1 score, with retrieval hit
+rates. It does not choose the threshold: eval.select_threshold does, end to end, on the
+calibration half (ADR-005, amended 2026-12-08); its candidates are a prefix of these rankings.
 """
 
 import argparse
@@ -14,12 +16,13 @@ import asyncio
 from collections.abc import Sequence
 from typing import Any, cast
 
+from app.chat import HistoryTurn, retrieval_query
 from app.retrieval import retrieve
 from app.settings import get_settings
 from app.vectors import PineconeVectorStore
 from eval.common import OUT_DIR, Question, load_questions, overlaps, read_json, write_json
 
-SWEEP_START = 0.30
+SWEEP_START = 0.25
 SWEEP_END = 0.90
 SWEEP_STEP = 0.01
 REQUIRED_IN_SCOPE_PASS = 0.90
@@ -33,14 +36,20 @@ async def collect(questions: Sequence[Question]) -> list[dict[str, Any]]:
     settings = get_settings().model_copy(update={"similarity_threshold": NO_THRESHOLD})
     store = PineconeVectorStore(settings)
     rows: list[dict[str, Any]] = []
+    by_id = {q.id: q for q in questions}
     try:
         for q in questions:
+            history = (
+                [HistoryTurn(role="user", content=by_id[q.follows_up].question)]
+                if q.follows_up
+                else []
+            )
             result = await retrieve(
                 store,
                 settings,
                 namespace=state["workspaceId"],
                 document_id=state["documents"][q.contract],
-                question=q.question,
+                question=retrieval_query(q.question, history),
                 request_id=f"sweep-{q.id}",
             )
             candidates = [
@@ -133,8 +142,11 @@ def main() -> None:
             row[split] = gate_counts([q for q in questions if q.split == split], rows, t)
         table.append(row)
     calibration = {
-        "chosen": chosen,
-        "rule": f"highest t with calibration in-scope pass >= {REQUIRED_IN_SCOPE_PASS}",
+        # The 3i method, kept for comparison only; eval.select_threshold chooses (ADR-005).
+        "retrievalOnlyChoice": chosen,
+        "retrievalOnlyRule": (
+            f"highest t with calibration in-scope pass >= {REQUIRED_IN_SCOPE_PASS}"
+        ),
         "table": table,
         "retrieval": {
             split: retrieval_metrics([q for q in questions if q.split == split], rows)
@@ -146,7 +158,7 @@ def main() -> None:
         },
     }
     write_json(OUT_DIR / "calibration.json", calibration)
-    print(f"chosen threshold: {chosen}")
+    print(f"retrieval-only rule (comparison only): {chosen}")
 
 
 if __name__ == "__main__":

@@ -41,11 +41,34 @@ def in_split(questions: Sequence[Question], split: str) -> list[Question]:
     return [q for q in questions if split == "all" or q.split == split]
 
 
-def gate_section(calibration: dict[str, Any]) -> list[str]:
+def selection_section(selection: dict[str, Any]) -> list[str]:
     lines = [
-        "## Threshold calibration (retrieval only, no LLM)",
+        "## Threshold selection (end to end, calibration half only)",
         "",
-        f"Rule: {calibration['rule']}. **Chosen: {calibration['chosen']}**.",
+        f"Rule: {selection['rule']}. **Chosen: {selection['chosen']}** "
+        f"({selection['llmCalls']} LLM calls, {selection['tokens']:,} Groq tokens).",
+        "",
+        "| t | in scope answered with a validated citation | out of scope refused | correct |",
+        "| --- | --- | --- | --- |",
+    ]
+    for row in selection["table"]:
+        mark = " ←" if row["threshold"] == selection["chosen"] else ""
+        total = row["inScope"] + row["outOfScope"]
+        lines.append(
+            f"| {row['threshold']:.2f}{mark} | "
+            f"{rate(row['inScopeAnsweredWithCitation'], row['inScope'])} | "
+            f"{rate(row['outOfScopeRefused'], row['outOfScope'])} | "
+            f"{rate(row['correct'], total)} |"
+        )
+    return lines
+
+
+def gate_section(calibration: dict[str, Any], chosen: float | None) -> list[str]:
+    lines = [
+        "## Retrieval-only gate (no LLM)",
+        "",
+        "Share of questions whose top-1 score clears t. For comparison, the 3i retrieval-only rule "
+        f"({calibration['retrievalOnlyRule']}) would choose {calibration['retrievalOnlyChoice']}.",
         "",
         "| t | calibration in-scope pass | calibration out-of-scope refused "
         "| held-out in-scope pass | held-out out-of-scope refused |",
@@ -53,7 +76,7 @@ def gate_section(calibration: dict[str, Any]) -> list[str]:
     ]
     for row in calibration["table"]:
         c, h = row["calibration"], row["heldout"]
-        mark = " ←" if row["threshold"] == calibration["chosen"] else ""
+        mark = " ←" if row["threshold"] == chosen else ""
         lines.append(
             f"| {row['threshold']:.2f}{mark} | {rate(c['inScopePass'], c['inScope'])} | "
             f"{rate(c['outOfScopeRefused'], c['outOfScope'])} | "
@@ -176,6 +199,7 @@ def main() -> None:
     args = parser.parse_args()
     questions = load_questions()
     calibration = cast(dict[str, Any], read_json(OUT_DIR / "calibration.json"))
+    selection = cast(dict[str, Any], read_json(OUT_DIR / "selection.json"))
     rows = answers()
     found_path = OUT_DIR / "quote_found.json"
     found = cast(dict[str, Any], read_json(found_path)) if found_path.exists() else {}
@@ -187,7 +211,9 @@ def main() -> None:
         f"Questions: {len(questions)}; the AI service answered at threshold {threshold}.",
         f"Fallback text: “{ANSWER_NOT_FOUND_MESSAGE}”",
         "",
-        *gate_section(calibration),
+        *selection_section(selection),
+        "",
+        *gate_section(calibration, selection["chosen"]),
         "",
         "## End-to-end answers",
         "",

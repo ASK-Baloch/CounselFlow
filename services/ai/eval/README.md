@@ -20,15 +20,18 @@ All commands run from `services/ai` unless stated. Every run uses a `@test.couns
 
 1. **Start the gateway, worker and AI service:** `npm run dev`, or each one on its own.
 2. **Ingest through the gateway**, the real upload and ingestion path: `python -m eval.ingest_contracts`. This writes `out/state.json`.
-3. **Run the retrieval-only sweep**, with no LLM calls: `python -m eval.sweep`. It writes `out/sweep.json` and `out/calibration.json`, including the chosen threshold.
-4. **Restart the AI service** with `SIMILARITY_THRESHOLD=<chosen>`.
-5. **Get the answers:** `python -m eval.answer`.
+3. **Run the retrieval-only sweep**, with no LLM calls: `python -m eval.sweep`. It writes `out/sweep.json` and `out/calibration.json`: the gate table, hit rates, and the old retrieval-only rule's choice for comparison.
+4. **Choose the threshold end to end** on the calibration half (ADR-005, amended 2026-12-08): `python -m eval.select_threshold`, or add `--step 0.01` for 21 candidates instead of 5.
+   - It makes one LLM call per distinct chunk prefix, paced like step 6, and resumes from `out/selection.jsonl`.
+   - It writes `out/selection.json` with the chosen value.
+5. **Restart the AI service** with `SIMILARITY_THRESHOLD=<chosen>`.
+6. **Get the answers:** `python -m eval.answer`.
    - Requests are paced under Groq's 8K tokens per minute, and the run stops before the 200K daily budget (ADR-012).
    - Re-running resumes where the last run stopped.
    - Diagnostics are on, so dropped citations carry the model's quote. They go into `out/`, never into the service logs.
-6. **Check quotes on the text layer**, from the repo root: `npx tsx apps/web/scripts/evalQuoteFound.mts`.
-7. **Build the report:** `python -m eval.report`. It writes `results/phase3-<date>.md`.
-8. **Clean up**, from the repo root: `npm run cleanup:test-data`, then `npm run cleanup:test-data -- --confirm`.
+7. **Check quotes on the text layer**, from the repo root: `npx tsx apps/web/scripts/evalQuoteFound.mts`.
+8. **Build the report:** `python -m eval.report`. It writes `results/phase3-<date>.md`.
+9. **Clean up**, from the repo root: `npm run cleanup:test-data`, then `npm run cleanup:test-data -- --confirm`.
 
 ## Ground truth
 
