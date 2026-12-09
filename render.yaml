@@ -68,7 +68,8 @@ services:
         sync: false
       - key: R2_SECRET_ACCESS_KEY
         sync: false
-      # The Vercel production URL, e.g. https://<app>.vercel.app (CORS and reset links).
+      # The Vercel develop branch URL, https://<project>-git-develop-<scope>.vercel.app (CORS and
+      # reset links). Production builds from main, which has no Phase 3 code.
       - key: WEB_ORIGIN
         sync: false
       # The AI service's public URL, https://counselflow-ai.onrender.com unless Render adds a
